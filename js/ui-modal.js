@@ -1342,7 +1342,9 @@ function mostrarModalAjustarCarga(datos) {
     const disp = navesTienda_(i);
     const hayDesglose = !!f.naves && sumaNaves_(disp) > 0;
     const inicial = otra[i] ? Object.assign({}, otra[i].naves) : repartoPorDefecto_(i, quedan);
-    const destinoInicial = otra[i] ? otra[i].destino : destinosOtra[0];
+    // Sin agrupación marcada de primeras: hay que desplegar y elegirla
+    // (al modificar una que ya estaba, sale la elegida).
+    const destinoInicial = otra[i] ? otra[i].destino : '';
     const previo = document.getElementById('otra-agr-overlay');
     if (previo) previo.remove();
     const overlay = document.createElement('div');
@@ -1357,6 +1359,7 @@ function mostrarModalAjustarCarga(datos) {
         '<div class="confirm-puntual-cuerpo">' +
           '<p><b>' + nombreTienda + '</b>: ' + f.contados + ' contados · <b>' + cargaFila(i) + '</b> van en este camión · <b>' + quedan + '</b> sin cargar.</p>' +
           '<div class="otra-agr-campo"><b>¿Por qué agrupación salen?</b><select id="otra-agr-destino">' +
+            '<option value=""' + (destinoInicial ? '' : ' selected') + ' disabled>Elige la agrupación…</option>' +
             destinosOtra.map(function (d) { return '<option value="' + escapeHtml(d) + '"' + (d === destinoInicial ? ' selected' : '') + '>' + escapeHtml(d) + '</option>'; }).join('') +
           '</select></div>' +
           '<div class="otra-agr-campo"><b>' + (hayDesglose ? '¿Qué palets son? (de qué nave)' : '¿Cuántos palets?') + '</b><div class="otra-agr-naves">' +
@@ -1395,9 +1398,12 @@ function mostrarModalAjustarCarga(datos) {
         NAVES_OTRA_.forEach(function (x) { if (n[x.campo] > disp[x.campo] && !error) error = 'En ' + x.etiqueta + ' solo hay ' + disp[x.campo] + ' contados.'; });
       }
       if (!error && total > quedan) error = 'Solo quedan ' + quedan + ' sin cargar: no se pueden mandar ' + total + '.';
+      const sinDestino = !sel.value;
       resumen.classList.toggle('mal', !!error);
+      sel.classList.toggle('sin-elegir', sinDestino);
       if (error) resumen.textContent = error;
       else if (!total) resumen.textContent = 'Indica cuántos palets salen por la otra agrupación.';
+      else if (sinDestino) resumen.textContent = 'Elige por qué agrupación salen los ' + total + (total === 1 ? ' palet.' : ' palets.');
       else {
         const destino = sel.value;
         const aqui = repartoPorDefecto_(i, 0);
@@ -1410,8 +1416,8 @@ function mostrarModalAjustarCarga(datos) {
           '· <b>' + total + '</b> por ' + escapeHtml(destino) + (hayDesglose ? ' <span class="gris">(' + textoNaves_(n) + ')</span>' : '') +
           (quedan - total > 0 ? '<br><span class="gris">Quedan ' + (quedan - total) + ' en nave.</span>' : '');
       }
-      btnSi.disabled = !!error || !total;
-      btnSi.textContent = 'Sacar ' + total + (total === 1 ? ' palet' : ' palets') + ' por ' + etiquetaDestino_(sel.value);
+      btnSi.disabled = !!error || !total || sinDestino;
+      btnSi.textContent = 'Sacar ' + total + (total === 1 ? ' palet' : ' palets') + (sinDestino ? '' : ' por ' + etiquetaDestino_(sel.value));
     }
     ins.forEach(function (inp) { inp.oninput = pintar; });
     sel.onchange = pintar;
@@ -1423,7 +1429,7 @@ function mostrarModalAjustarCarga(datos) {
     const btnQuitar = overlay.querySelector('[data-oa="quitar"]');
     if (btnQuitar) btnQuitar.onclick = function () { otra[i] = null; cerrar(); refrescar(); };
     btnSi.onclick = function () {
-      if (btnSi.disabled) return;
+      if (btnSi.disabled || !sel.value) return;
       const n = leer();
       otra[i] = { destino: sel.value, naves: hayDesglose ? n : { c60: 0, pta: sumaNaves_(n), cart: 0 } };
       cerrar();

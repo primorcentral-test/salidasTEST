@@ -6231,6 +6231,8 @@ table.conteo td.limite.lim-especial::after { content: "\2605"; margin-left: 4px;
   background: #fff; color: var(--ink); font-family: inherit;
 }
 .otra-agr-naves { display: flex; gap: 8px; }
+.otra-agr-campo select.sin-elegir { color: #8a93a2; border-color: #a5b4fc; }
+.otra-agr-campo select option { color: var(--ink); }
 .otra-agr-nave { flex: 1; border: 1px solid #d5dbe4; border-radius: 10px; padding: 8px 6px; text-align: center; background: #fff; }
 .otra-agr-nave small { display: block; font-size: 11px; color: #6b7686; font-weight: 700; }
 .otra-agr-nave input {
