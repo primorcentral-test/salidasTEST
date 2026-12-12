@@ -29,16 +29,22 @@ function textoBloqueoFila_(tr) {
 const PDF_ANCHO_MM_ = 297; // ancho fijo tipo A4 apaisado
 const PDF_ALTO_A4_MM_ = 210; // alto estándar de un A4 apaisado
 
-/** Columnas VIERNES y DOMINGO en el PDF (solo si la agrupación las tiene
- *  activadas ese día): van justo después de "Límite", igual que en
- *  pantalla, así que cada una desplaza una posición el resto de columnas
- *  (TOTAL pasa del índice 5 al 6, o al 7 si están las dos). */
+/** Orden de columnas del PDF/Excel, igual que en pantalla:
+ *  Tienda, Límite, (VIERNES), (DOMINGO), 60, PTA, CART., (PESO),
+ *  (C.EXPRESS), (SOBR. 60, SOBR. PTA, SOBR. CART.), PDTE, TOTAL.
+ *  TOTAL es siempre la última columna. */
 function indiceTotalPdf_(seccion) {
-  return 5 + (seccion.tieneViernes ? 1 : 0) + (seccion.tieneCasillaDomingo ? 1 : 0);
+  return 2 + (seccion.tieneViernes ? 1 : 0) + (seccion.tieneCasillaDomingo ? 1 : 0) + 3 +
+    (seccion.tienePeso ? 1 : 0) + (seccion.tieneCExpress ? 1 : 0) + (seccion.tieneSobrestock ? 3 : 0) + 1;
+}
+
+/** Celdas en blanco de las columnas opcionales (PESO, C.EXPRESS, SOBR.). */
+function blancosExtrasPdf_(seccion) {
+  return [].concat(seccion.tienePeso ? [''] : []).concat(seccion.tieneCExpress ? [''] : []).concat(seccion.tieneSobrestock ? ['', '', ''] : []);
 }
 
 /** Lee de la tabla en pantalla (no de "seccion", para incluir cambios aún
- *  sin guardar) las filas [tienda, límite, (VIERNES), (DOMINGO), 60, PTA, CART., TOTAL, PDTE, (PESO), (C.EXPRESS), (SOBRESTOCK)].
+ *  sin guardar) las filas [tienda, límite, (VIERNES), (DOMINGO), 60, PTA, CART., (PESO), (C.EXPRESS), (SOBR. 60, SOBR. PTA, SOBR. CART.), PDTE, TOTAL].
  *  Con VIERNES / DOMINGO, el TOTAL de cada tienda los incluye (como en
  *  pantalla) y el total de la carga sin ellos se guarda aparte en
  *  fila._carga, para la fila de TOTAL GENERAL. */
@@ -46,10 +52,16 @@ function leerFilasPdfSeccion_(tableWrap, seccion) {
   const filas = [];
   const conViernes = !!seccion.tieneViernes;
   const conDomingo = !!seccion.tieneCasillaDomingo;
+  // Tienda repetida en la misma ruta: el nombre va sin la marca " (2ª)"
+  // y la fila lleva _repetida (nº de vuelta) para poner el icono. Se mira
+  // al final, cuando ya están todas las filas.
+  const vueltas = [];
   tableWrap.querySelectorAll('table.conteo tbody tr').forEach(function (tr) {
     if (tr.classList.contains('fila-grupo-header')) return;
 
-    const nombre = tr.getAttribute('data-nombre') || '';
+    const nombreCompleto = tr.getAttribute('data-nombre') || '';
+    const nombre = quitarMarcaRepetida(nombreCompleto);
+    vueltas.push(vueltaTiendaRepetida(nombreCompleto));
 
     if (tr.classList.contains('fila-cerrada')) {
       const limiteCelda = tr.querySelector('td.limite');
@@ -57,8 +69,8 @@ function leerFilasPdfSeccion_(tableWrap, seccion) {
         nombre,
         limiteCelda ? limiteCelda.textContent.trim() : ''
       ].concat(conViernes ? [''] : []).concat(conDomingo ? [''] : []).concat([
-        textoBloqueoFila_(tr), '', '', '', ''
-      ]).concat(seccion.tienePeso ? [''] : []).concat(seccion.tieneCExpress ? [''] : []).concat(seccion.tieneSobrestock ? [''] : []));
+        textoBloqueoFila_(tr), '', ''
+      ]).concat(blancosExtrasPdf_(seccion)).concat(['', '']));
       return;
     }
 
@@ -69,8 +81,8 @@ function leerFilasPdfSeccion_(tableWrap, seccion) {
         nombre,
         limiteCelda ? limiteCelda.textContent.trim() : ''
       ].concat(conViernes ? [''] : []).concat(conDomingo ? [''] : []).concat([
-        motivo ? motivo.textContent.trim() : 'SALE POR EXCEPCIÓN', '', '', '', ''
-      ]).concat(seccion.tienePeso ? [''] : []).concat(seccion.tieneCExpress ? [''] : []).concat(seccion.tieneSobrestock ? [''] : []));
+        motivo ? motivo.textContent.trim() : 'SALE POR EXCEPCIÓN', '', ''
+      ]).concat(blancosExtrasPdf_(seccion)).concat(['', '']));
       return;
     }
 
@@ -109,14 +121,45 @@ function leerFilasPdfSeccion_(tableWrap, seccion) {
     ].concat(celdaViernes).concat(celdaDomingo).concat([
       valorCampo('c60'),
       valorCampo('pta'),
-      valorCampo('cart'),
-      totalTienda,
-      valorCampo('pdte')
-    ]).concat(seccion.tienePeso ? [valorCampo('peso')] : []).concat(seccion.tieneCExpress ? [valorCampo('cexpress')] : []).concat(seccion.tieneSobrestock ? [valorCampo('sobrestock')] : []);
+      valorCampo('cart')
+    ]).concat(seccion.tienePeso ? [valorCampo('peso')] : []).concat(seccion.tieneCExpress ? [valorCampo('cexpress')] : []).concat(seccion.tieneSobrestock ? CAMPOS_SOBRESTOCK_.map(function (x) { return valorCampo(x.campo); }) : [])
+      .concat([valorCampo('pdte'), totalTienda]);
     fila._carga = totalCarga;
     filas.push(fila);
   });
+  filas.forEach(function (f, i) { if (vueltas[i]) f._repetida = vueltas[i]; });
   return filas;
+}
+
+/** Icono de tienda repetida en el PDF (dos flechas en bucle, en morado,
+ *  sobre un círculo morado claro). (cx, cy): centro; r: radio en mm. */
+function dibujarIconoRepetidaPdf_(doc, cx, cy, r) {
+  doc.setFillColor(228, 224, 251);
+  doc.circle(cx, cy, r, 'F');
+  const a = r * 0.55, b = r * 0.32, p = r * 0.22;
+  doc.setDrawColor(60, 52, 137);
+  doc.setFillColor(60, 52, 137);
+  doc.setLineWidth(Math.max(0.18, r * 0.16));
+  // Flecha de arriba (hacia la derecha) con su bajada a la izquierda.
+  doc.line(cx - a, cy + b * 0.2, cx - a, cy - b);
+  doc.line(cx - a, cy - b, cx + a - p * 0.4, cy - b);
+  doc.triangle(cx + a + p * 0.6, cy - b, cx + a - p * 0.6, cy - b - p, cx + a - p * 0.6, cy - b + p, 'F');
+  // Flecha de abajo (hacia la izquierda) con su subida a la derecha.
+  doc.line(cx + a, cy - b * 0.2, cx + a, cy + b);
+  doc.line(cx + a, cy + b, cx - a + p * 0.4, cy + b);
+  doc.triangle(cx - a - p * 0.6, cy + b, cx - a + p * 0.6, cy + b - p, cx - a + p * 0.6, cy + b + p, 'F');
+}
+
+/** Dibuja el icono de repetida justo detrás del texto de la celda. */
+function iconoRepetidaEnCeldaPdf_(doc, cell) {
+  const texto = (cell.text && cell.text[0]) || '';
+  doc.setFont(undefined, cell.styles.fontStyle || 'normal');
+  doc.setFontSize(cell.styles.fontSize);
+  const pad = typeof cell.padding === 'function' ? cell.padding('left') : 2;
+  const r = Math.min(2.6, cell.height * 0.3);
+  const x = cell.x + pad + doc.getTextWidth(texto) + r + 1.2;
+  if (x + r > cell.x + cell.width) return;
+  dibujarIconoRepetidaPdf_(doc, x, cell.y + cell.height / 2, r);
 }
 
 /** Crea un doc de jsPDF con el ancho/alto exactos pedidos (en mm), eligiendo
@@ -131,7 +174,7 @@ function crearDocPdfPaginaExacta_(jsPDF, anchoMM, altoMM) {
 /** Dibuja la cabecera, las notas y la tabla completa de la agrupación en el
  *  doc dado (empezando siempre en la misma posición) y devuelve la
  *  coordenada Y justo debajo de la tabla, para poder saber cuánto ocupa. */
-function dibujarPdfSeccion_(doc, partes, dia, fecha, fechaGeneracion, seccion, filas) {
+function dibujarPdfSeccion_(doc, partes, dia, fecha, fechaGeneracion, seccion, filas, ajuste) {
   doc.setFontSize(8);
   doc.setTextColor(140, 148, 158);
   doc.text('Generado el ' + fechaGeneracion, 14, 10);
@@ -147,6 +190,19 @@ function dibujarPdfSeccion_(doc, partes, dia, fecha, fechaGeneracion, seccion, f
   doc.setTextColor(0, 0, 0);
 
   let y = 31;
+
+  // Si lo que se descarga es la carga ajustada, se dice bien claro (en
+  // azul, como las casillas ajustadas en pantalla) para que nadie lo
+  // confunda con el conteo real.
+  if (ajuste) {
+    doc.setFontSize(11);
+    doc.setFont(undefined, 'bold');
+    doc.setTextColor(29, 78, 216);
+    doc.text(textoCargaAjustada_(ajuste), 14, y);
+    doc.setFont(undefined, 'normal');
+    doc.setTextColor(0, 0, 0);
+    y += 7;
+  }
 
   if (seccion.notasCarga && seccion.notasCarga.length) {
     doc.setFontSize(9);
@@ -192,17 +248,13 @@ function dibujarPdfSeccion_(doc, partes, dia, fecha, fechaGeneracion, seccion, f
   let idxCol = 2;
   if (seccion.tieneViernes) { filaTotal.push(String(sumaColumnaPdf(idxCol))); idxCol++; }
   if (seccion.tieneCasillaDomingo) { filaTotal.push(String(sumaColumnaPdf(idxCol))); idxCol++; }
-  filaTotal = filaTotal.concat(['', '', '', String(totalGeneral), '']);
-  filaTotal = filaTotal
-    .concat(seccion.tienePeso ? [''] : [])
-    .concat(seccion.tieneCExpress ? [''] : [])
-    .concat(seccion.tieneSobrestock ? [''] : []);
+  filaTotal = filaTotal.concat(['', '', '']).concat(blancosExtrasPdf_(seccion)).concat(['', String(totalGeneral)]);
   const filasConTotal = filas.concat([filaTotal]);
   const indiceFilaTotal = filasConTotal.length - 1;
 
   doc.autoTable({
     startY: y,
-    head: [['Tienda', 'Límite'].concat(seccion.tieneViernes ? ['VIERNES'] : []).concat(seccion.tieneCasillaDomingo ? ['DOMINGO'] : []).concat(['60', 'PTA', 'CART.', 'TOTAL', 'PDTE']).concat(seccion.tienePeso ? ['PESO'] : []).concat(seccion.tieneCExpress ? ['C.EXPRESS'] : []).concat(seccion.tieneSobrestock ? ['SOBRESTOCK'] : [])],
+    head: [['Tienda', 'Límite'].concat(seccion.tieneViernes ? ['VIERNES'] : []).concat(seccion.tieneCasillaDomingo ? ['DOMINGO'] : []).concat(['60', 'PTA', 'CART.']).concat(seccion.tienePeso ? ['PESO'] : []).concat(seccion.tieneCExpress ? ['C.EXPRESS'] : []).concat(seccion.tieneSobrestock ? ['SOBR. 60', 'SOBR. PTA', 'SOBR. CART.'] : []).concat(['PDTE', 'TOTAL'])],
     body: filasConTotal,
     styles: { fontSize: 9, cellPadding: 2.5, valign: 'middle', halign: 'center' },
     headStyles: { fillColor: [28, 43, 69], textColor: 255, halign: 'center' },
@@ -221,6 +273,12 @@ function dibujarPdfSeccion_(doc, partes, dia, fecha, fechaGeneracion, seccion, f
         data.cell.styles.lineWidth = { top: 0.4 };
       }
     },
+    // Tienda repetida en la misma ruta: icono detrás del nombre.
+    didDrawCell: function (data) {
+      if (data.section === 'body' && data.column.index === 0 && filasConTotal[data.row.index] && filasConTotal[data.row.index]._repetida) {
+        iconoRepetidaEnCeldaPdf_(doc, data.cell);
+      }
+    },
     // Margen inferior reducido y a propósito pequeño: la página final se
     // dimensiona para que quepa justo, así que no hace falta el hueco de
     // 20mm que deja autoTable por defecto (y que forzaría un salto de
@@ -233,7 +291,14 @@ function dibujarPdfSeccion_(doc, partes, dia, fecha, fechaGeneracion, seccion, f
   return doc.lastAutoTable.finalY;
 }
 
-function generarPdfSeccion(seccion, dia, fecha, tableWrap) {
+/** Rótulo de los documentos que llevan la carga ajustada. */
+function textoCargaAjustada_(ajuste) {
+  return 'CARGA AJUSTADA · se cargan ' + ajuste.cargar + ' palets (contados: ' + ajuste.contados + ')';
+}
+
+/** "ajuste" (opcional): { cargar, contados } cuando tableWrap es la tabla
+ *  de la carga ajustada en vez del conteo real. */
+function generarPdfSeccion(seccion, dia, fecha, tableWrap, ajuste) {
   if (!window.jspdf || !window.jspdf.jsPDF) {
     mostrarToast('No se ha podido cargar el generador de PDF. Revisa tu conexión e inténtalo de nuevo.', true);
     return;
@@ -253,7 +318,7 @@ function generarPdfSeccion(seccion, dia, fecha, tableWrap) {
   // cuánto ocupa el contenido real completo, sea cual sea el tamaño de la
   // agrupación.
   const docMedida = crearDocPdfPaginaExacta_(jsPDF, PDF_ANCHO_MM_, 2000);
-  const alturaContenido = dibujarPdfSeccion_(docMedida, partes, dia, fecha, fechaGeneracion, seccion, filas);
+  const alturaContenido = dibujarPdfSeccion_(docMedida, partes, dia, fecha, fechaGeneracion, seccion, filas, ajuste);
 
   // 2ª pasada (definitiva): si con el alto estándar de un A4 apaisado
   // (210mm) ya cabe todo, se usa ese tamaño normal de siempre; si la
@@ -261,9 +326,9 @@ function generarPdfSeccion(seccion, dia, fecha, tableWrap) {
   // entera en UNA sola hoja (nunca se generan páginas adicionales).
   const alturaPagina = Math.max(PDF_ALTO_A4_MM_, alturaContenido + 14);
   const doc = crearDocPdfPaginaExacta_(jsPDF, PDF_ANCHO_MM_, alturaPagina);
-  dibujarPdfSeccion_(doc, partes, dia, fecha, fechaGeneracion, seccion, filas);
+  dibujarPdfSeccion_(doc, partes, dia, fecha, fechaGeneracion, seccion, filas, ajuste);
 
-  const nombreArchivo = 'Conteo_' + seccion.nombre.replace(/[^a-z0-9áéíóúñ]+/gi, '_') + '_' + fecha + '.pdf';
+  const nombreArchivo = (ajuste ? 'Carga_ajustada_' : 'Conteo_') + seccion.nombre.replace(/[^a-z0-9áéíóúñ]+/gi, '_') + '_' + fecha + '.pdf';
   doc.save(nombreArchivo);
 }
 
@@ -291,7 +356,8 @@ function generarPdfSeccion(seccion, dia, fecha, tableWrap) {
  *   ruta (misma suma que ya se ve en pantalla en el chip de la
  *   fila-cabecera del grupo).
  * - NAVE CARGA sale de la anotación de la ruta (o de la tienda si va
- *   sola): "... CARGA EN GAITE" -> GAITE. En blanco si no lo dice.
+ *   sola): "... CARGA EN GAITE" -> GAITE. Si no lo dice, la de la
+ *   ubicación de la agrupación ("SEYLOTRANS (PTA 7:30)" -> PTA).
  *   (Sustituye a la antigua columna SOBRAN, que ya no se usa.)
  * - LÍMITE, TIENDA, 60, PTA, CART. y TOTAL de cada fila salen de los
  *   datos ya introducidos en el conteo (igual que el PDF normal).
@@ -305,7 +371,27 @@ function naveCargaDeNota_(texto) {
   return m ? m[1].trim().toUpperCase() : '';
 }
 
-function leerFilasPdfEspecialSeccion_(tableWrap, agenciaNombre) {
+/** Nave de carga sacada de la ubicación de la agrupación (lo que va entre
+ *  paréntesis en su nombre, ej. "PTA 7:30" -> "PTA", "AMBAS NAVES 14:00 -
+ *  19:00" -> "AMBAS NAVES"). '' si no es ninguna ubicación conocida. */
+function naveCargaDeUbicacion_(ubicacion) {
+  const u = String(ubicacion || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const naves = [
+    { re: /\bAMBAS\s+NAVES\b/, nave: 'AMBAS NAVES' },
+    { re: /\bNAVE\s+RIO\b/, nave: 'NAVE RIO' },
+    { re: /\bALBINONI\b/, nave: 'ALBINONI' },
+    { re: /\bCARTAMA\b/, nave: 'CARTAMA' },
+    { re: /\bGAITE\b/, nave: 'GAITE' },
+    { re: /\bPTA\b/, nave: 'PTA' }
+  ];
+  const n = naves.find(function (x) { return x.re.test(u); });
+  return n ? n.nave : '';
+}
+
+function leerFilasPdfEspecialSeccion_(tableWrap, agenciaNombre, ubicacion) {
+  // NAVE CARGA por defecto: la de la ubicación de la agrupación, para los
+  // grupos (o tiendas sueltas) cuya anotación no dice "CARGA EN ...".
+  const naveRuta = naveCargaDeUbicacion_(ubicacion);
   // 1) Se recorren las filas de la tabla en pantalla y se agrupan por
   // "data-nota-grupo" (mismas tiendas que comparten ruta/camión). Una fila
   // sin ese atributo forma un grupo de 1 sola tienda.
@@ -344,7 +430,7 @@ function leerFilasPdfEspecialSeccion_(tableWrap, agenciaNombre) {
       // Solo las tiendas de un grupo de palets (mismo "data-nota-grupo")
       // son una ruta como tal; una tienda suelta con su comentario no.
       esRuta: !!id,
-      naveCarga: naveCargaDeNota_(notaTexto),
+      naveCarga: naveCargaDeNota_(notaTexto) || naveRuta,
       limiteCamion: limiteCamion,
       esGrupoInformativo: tr.getAttribute('data-nota-grupo-tipo') === 'total',
       filas: [tr]
@@ -382,7 +468,11 @@ function leerFilasPdfEspecialSeccion_(tableWrap, agenciaNombre) {
     grupo.filas.forEach(function (tr, i) {
       const esPrimera = i === 0;
       const rowSpan = grupo.filas.length;
-      const nombre = tr.getAttribute('data-nombre') || '';
+      // Tienda repetida en la misma ruta: sin la marca " (2ª)" y con icono.
+      const nombreCompleto = tr.getAttribute('data-nombre') || '';
+      const nombre = vueltaTiendaRepetida(nombreCompleto)
+        ? { content: quitarMarcaRepetida(nombreCompleto), _repetida: vueltaTiendaRepetida(nombreCompleto) }
+        : nombreCompleto;
 
       function celdaGrupo(valor) {
         return esPrimera ? { content: valor === '' || valor == null ? '' : String(valor), rowSpan: rowSpan } : null;
@@ -407,9 +497,19 @@ function leerFilasPdfEspecialSeccion_(tableWrap, agenciaNombre) {
           const inp = tr.querySelector('input[data-campo="' + campo + '"]');
           return inp ? inp.value : '';
         }
+        // El SOBRESTOCK de cada nave cuenta como palets de esa nave: en esta
+        // hoja va sumado en su columna (60 / PTA / CART.), así cuadra con el TOTAL.
+        function valorNave(campo) {
+          const base = valorCampo(campo);
+          const sob = CAMPOS_SOBRESTOCK_.find(function (x) { return x.nave === campo; });
+          const vs = sob ? valorCampo(sob.campo) : '';
+          if (vs === '' || isNaN(parseFloat(vs)) || parseFloat(vs) === 0) return base;
+          const b = parseFloat(base);
+          return String((isNaN(b) ? 0 : b) + parseFloat(vs));
+        }
         celdasPropias = [
           tr.getAttribute('data-limite') || '', nombre,
-          valorCampo('c60'), valorCampo('pta'), valorCampo('cart'), valorCampo('total')
+          valorNave('c60'), valorNave('pta'), valorNave('cart'), valorCampo('total')
         ];
       }
 
@@ -489,8 +589,8 @@ function dibujarPdfEspecialSeccion_(doc, partes, dia, fecha, fechaGeneracion, se
     // de datos, justas; el sitio que deja la antigua columna AGENCIA va a
     // las 4 columnas que se rellenan a mano (firmas, recogida y zona).
     columnStyles: {
-      0: { cellWidth: 18 },                                                // LÍMITE CAMIÓN
-      1: { cellWidth: 16, fontStyle: 'bold', fontSize: 8.5 * e },         // NAVE CARGA
+      0: { cellWidth: 14 },                                                // LÍMITE CAMIÓN
+      1: { cellWidth: 20, fontStyle: 'bold', fontSize: 8.5 * e },         // NAVE CARGA (cabe «CARTAMA» sin cortarse)
       2: { cellWidth: 13 },                                                // LÍMITE
       3: { cellWidth: 46, fontStyle: 'bold', fontSize: 9 * e, halign: 'left' }, // TIENDA
       4: { cellWidth: 10 },                                                // 60
@@ -511,9 +611,18 @@ function dibujarPdfEspecialSeccion_(doc, partes, dia, fecha, fechaGeneracion, se
     // Borde grueso al empezar y al acabar cada ruta (y al final de la
     // tabla), para que se vea de un vistazo dónde acaba una y empieza la
     // siguiente. Las tiendas sueltas no llevan borde grueso entre ellas.
+    // LÍMITE CAMIÓN y NAVE CARGA con poco relleno a los lados, para que
+    // «CAMIÓN» y «CARTAMA» quepan enteros en una línea.
+    didParseCell: function (data) {
+      if (data.column.index > 1) return;
+      const p = data.cell.styles.cellPadding;
+      const vert = typeof p === 'number' ? p : 2.5 * e;
+      data.cell.styles.cellPadding = { top: vert, bottom: vert, left: 1, right: 1 };
+    },
     didDrawCell: function (data) {
       if (data.section !== 'body') return;
       if (data.cell.raw && data.cell.raw._nulo) rayarCeldaPdf_(doc, data.cell);
+      if (data.cell.raw && data.cell.raw._repetida) iconoRepetidaEnCeldaPdf_(doc, data.cell);
       const i = data.row.index;
       const ultimaFilaCelda = i + (data.cell.rowSpan || 1) - 1;
       doc.setDrawColor(0, 0, 0);
@@ -561,7 +670,7 @@ function generarPdfEspecialSeccion(seccion, dia, fecha, tableWrap) {
   const partes = parsearNombreAgrupacion(seccion.nombre);
   const ahora = new Date();
   const fechaGeneracion = Utilities_formatearFechaHora_(ahora);
-  const filasInfo = leerFilasPdfEspecialSeccion_(tableWrap, partes.titulo);
+  const filasInfo = leerFilasPdfEspecialSeccion_(tableWrap, partes.titulo, partes.ubicacion);
 
   // SIEMPRE un folio A4 apaisado de verdad (297 x 210 mm, con sus márgenes),
   // para que al imprimir salga a tamaño real. Antes la hoja se alargaba lo

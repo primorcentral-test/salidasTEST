@@ -1,13 +1,30 @@
 /* SALIDAS · js/sesion.js — llamarApi_, volver al login, cerrar sesión y réplica de google.script.run */
 
+// Consultas que se lanzan al pulsar algo (abrir una ventana, una pantalla,
+// un desplegable...) y que enseñan la ventana "Cargando…" global mientras
+// tardan (js/carga-global.js). Las que se repiten solas de fondo (refresco
+// del conteo, avisos de verificación, cola de correos...) no van aquí: esas
+// pantallas ya enseñan su "Cargando…" solo la primera vez.
+const ACCIONES_CON_CARGA_GLOBAL_ = {
+  getGruposRutaDias: 1, getConteosEnEspera: 1, getConteosEliminarRuta: 1, aparicionesTiendaConfig: 1,
+  otrasAparicionesTiendaPlantilla: 1, diasRutaMismoNombre: 1, simularMoverTiendaAgrupacionDias: 1,
+  getCambiosPuntualesDiaEspecial: 1, getDiasEspeciales: 1, getDiasPlantilla: 1, getRutasFacturar: 1,
+  getEmailsFacturacion: 1, getConfigAvisoTiendas: 1, getAvisosEnviadosTiendas: 1, getEstadoSobrestockTodas: 1,
+  buscarPosiblesDuplicadosTiendas: 1, getAgrupacionesPuntual: 1, getTiendasConfig: 1, getAgrupacionesConfig: 1,
+  getUsuarios: 1, getRegistroActividad: 1, getPaletsForzadosAdmin: 1, getAnotacionesDiaEspecial: 1, getSobrestockRutas: 1, repetirTiendaPlantilla: 1
+};
+
 function llamarApi_(accion, args) {
   if (Object.prototype.hasOwnProperty.call(SUPABASE_ACCIONES_, accion)) {
-    return Promise.resolve().then(function () { return SUPABASE_ACCIONES_[accion](args || []); });
+    const llamada = function () { return SUPABASE_ACCIONES_[accion](args || []); };
+    if (ACCIONES_CON_CARGA_GLOBAL_[accion] && typeof conCargaGlobal === 'function') return conCargaGlobal(llamada);
+    return Promise.resolve().then(llamada);
   }
   return Promise.reject(new Error('"' + accion + '" no configurado aún con Supabase'));
 }
 
 function volverALogin_() {
+  if (typeof plParar_ === 'function') plParar_();
   document.getElementById('app').style.display = 'none';
   document.getElementById('login-screen').style.display = 'flex';
   SESSION_TOKEN = null;
@@ -16,7 +33,7 @@ function volverALogin_() {
   SESSION_PERMISOS = {};
   SESSION_NAVE = null;
   if (typeof pararAvisosVerificacion_ === 'function') pararAvisosVerificacion_();
-  document.body.classList.remove('es-admin', 'tiene-menu-diseno', 'tiene-menu-administracion', 'vista-inicio-activa');
+  document.body.classList.remove('es-admin', 'tiene-menu-diseno', 'tiene-menu-administracion', 'tiene-menu-almacen', 'vista-inicio-activa');
   CLAVES_PERMISOS_UI_.forEach(function (clave) { document.body.classList.remove('perm-' + clave); });
   mostrarToast('Sesión caducada, vuelve a entrar', true);
 }
@@ -26,14 +43,23 @@ function volverALogin_() {
  *  voluntario, así que no muestra el aviso de "sesión caducada". Pide
  *  confirmación antes de salir, para evitar cierres accidentales. */
 function cerrarSesion() {
+  // Editando un día de Rutas y tiendas: el aviso de «Estás editando» ya
+  // hace de confirmación (Terminar y salir).
+  if (typeof plInterceptarSalida_ === 'function' &&
+      plInterceptarSalida_(cerrarSesionAhora_, 'salir')) return;
   if (!window.confirm('¿Seguro que quieres salir?')) return;
+  cerrarSesionAhora_();
+}
+
+function cerrarSesionAhora_() {
+  if (typeof plParar_ === 'function') plParar_();
   SESSION_TOKEN = null;
   SESSION_ROL = null;
   SESSION_NOMBRE = null;
   SESSION_PERMISOS = {};
   SESSION_NAVE = null;
   if (typeof pararAvisosVerificacion_ === 'function') pararAvisosVerificacion_();
-  document.body.classList.remove('es-admin', 'tiene-menu-diseno', 'tiene-menu-administracion', 'vista-inicio-activa');
+  document.body.classList.remove('es-admin', 'tiene-menu-diseno', 'tiene-menu-administracion', 'tiene-menu-almacen', 'vista-inicio-activa');
   CLAVES_PERMISOS_UI_.forEach(function (clave) { document.body.classList.remove('perm-' + clave); });
   document.getElementById('app').style.display = 'none';
   document.getElementById('login-screen').style.display = 'flex';

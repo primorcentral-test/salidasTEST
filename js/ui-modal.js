@@ -21,6 +21,8 @@ function mostrarToast(msg, esError) {
  *  } */
 function mostrarErrorFijo(opts) {
   opts = opts || {};
+  // Error provocado por "Cancelar consulta" (js/carga-global.js): no se avisa.
+  if (typeof consultaRecienCancelada === 'function' && consultaRecienCancelada()) return;
   let caja = document.getElementById('error-fijo');
   if (!caja) {
     caja = document.createElement('div');
@@ -90,6 +92,7 @@ function causaLegibleDeError_(err) {
   function avisar_(err) {
     const msg = textoDeError_(err);
     if (msg === '') return; // error ya avisado por su cuenta (p.ej. sesión caducada)
+    if (typeof consultaRecienCancelada === 'function' && consultaRecienCancelada()) return; // "Cancelar consulta"
     // Errores que no son de la app (extensiones del navegador, avisos
     // internos del navegador sin importancia): no se enseñan.
     if (/^Script error\.?$/i.test(msg) || /ResizeObserver loop/i.test(msg)) return;
@@ -116,10 +119,14 @@ function mostrarErrorServidor(err) {
   // (p.ej. "Sesión caducada" -- ver llamarRpcSupabase_/volverALogin_): no
   // pintamos un segundo toast encima sin contenido.
   if (err && err.message === '') return;
+  // Error provocado por "Cancelar consulta" (js/carga-global.js): no se avisa.
+  if (typeof consultaRecienCancelada === 'function' && consultaRecienCancelada()) return;
   mostrarToast('Error: ' + (err && err.message ? err.message : err), true);
 }
 
-function appConfirm(titulo, texto, onConfirm, peligro) {
+/** textoBoton (opcional): texto del botón de confirmar. Si no se pasa,
+ *  sale "Eliminar" en los avisos de peligro y "Confirmar" en el resto. */
+function appConfirm(titulo, texto, onConfirm, peligro, textoBoton) {
   document.getElementById('modal-box').classList.remove('ancho');
   document.getElementById('modal-box').classList.remove('medio');
   document.getElementById('modal-box').classList.remove('usuario-form');
@@ -135,7 +142,7 @@ function appConfirm(titulo, texto, onConfirm, peligro) {
   actions.innerHTML =
     '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
     '<button class="modal-confirm' + (peligro ? ' danger' : '') + '" id="modal-confirm-btn">' +
-    (peligro ? 'Eliminar' : 'Confirmar') + '</button>';
+    escapeHtml(textoBoton || (peligro ? 'Eliminar' : 'Confirmar')) + '</button>';
   document.getElementById('modal-overlay').style.display = 'flex';
   document.getElementById('modal-cancel-btn').onclick = cerrarModal;
   document.getElementById('modal-confirm-btn').onclick = function () { cerrarModal(); onConfirm(); };
@@ -594,13 +601,16 @@ function prepararModalCarga_() {
   return custom;
 }
 
-function cabeceraModalCarga_(titulo, subtitulo, variante) {
-  return '<div class="modal-envio-cabecera">' +
+// extraHtml (opcional): algo más en la cabecera, centrado en el hueco que
+// queda a la derecha del título (p. ej. la etiqueta "MODO EDICIÓN").
+function cabeceraModalCarga_(titulo, subtitulo, variante, extraHtml) {
+  return '<div class="modal-envio-cabecera' + (extraHtml ? ' con-extra' : '') + '">' +
     '<div class="modal-envio-cabecera-icono' + (variante ? ' ' + variante : '') + '">' + (variante === 'rojo' ? ICONO_AVISO_20_ : ICONO_PALET_CAMION_20_) + '</div>' +
     '<div class="modal-envio-cabecera-texto">' +
       '<div class="nombre">' + escapeHtml(titulo) + '</div>' +
       '<div class="fecha">' + escapeHtml(subtitulo) + '</div>' +
     '</div>' +
+    (extraHtml || '') +
   '</div>';
 }
 
@@ -697,6 +707,45 @@ function etiquetaCambioConteo_(cambio) {
  * ASIGNADO» y las cerradas, al final (igual que en el email a la agencia). */
 /** Máximo de palets que puede llevar un camión (no hay camiones más grandes). */
 const MAX_PALETS_CAMION = 33;
+/** Campo «Observación» de cada camión (modales de matrícula y de ajustar
+ *  carga): texto libre, opcional, máx. 120 caracteres. Solo se ve en la app. */
+function htmlCampoObsCamion_(k, valor) {
+  return '<label class="modal-camion-campo obs"><span>Observación</span><input type="text" class="cam-obs" data-k="' + k + '" maxlength="120" autocomplete="off" placeholder="Observación (opcional)" value="' + escapeHtml(valor || '') + '"></label>';
+}
+function limpiarObsCamion_(t) { return String(t || '').replace(/\s+/g, ' ').trim().slice(0, 120); }
+
+/* Varios camiones SIN repartir las tiendas (puestos desde «Cambiar
+ * matrícula» sin ajustar la carga): se guardan como un solo camión con
+ * todas las tiendas y las demás matrículas en camion.extra =
+ * [{matricula, remolque, observacion}]. Para repartir las tiendas entre
+ * ellos se usa «Ajustar carga», que los separa en camiones de verdad. */
+/** Todas las matrículas de un camión: [él mismo, ...extra]. */
+function matriculasCamion_(c) {
+  return c ? [c].concat(Array.isArray(c.extra) ? c.extra.filter(function (e) { return e && e.matricula; }) : []) : [];
+}
+/** Nº total de camiones (contando las matrículas extra). */
+function numCamiones_(camiones) {
+  return (camiones || []).reduce(function (a, c) { return a + matriculasCamion_(c).length; }, 0);
+}
+/** Separa las matrículas extra en camiones propios (sin tiendas): para
+ *  «Ajustar carga», donde se reparten las tiendas entre ellos. */
+function separarMatriculasExtra_(camiones) {
+  const r = [];
+  (camiones || []).forEach(function (c, i) {
+    matriculasCamion_(c).forEach(function (m, j) {
+      if (j === 0) { const sin = Object.assign({}, c); delete sin.extra; r.push(sin); }
+      else r.push({ matricula: m.matricula, remolque: m.remolque || '', observacion: m.observacion || '', tiendas: [], parciales: {} });
+    });
+  });
+  return r;
+}
+/** Etiqueta de la franja: "CAMIÓN", "CAMIÓN 2" o "CAMIONES (3)" si lleva matrículas extra. */
+function etiquetaCamion_(camion, idx, n) {
+  const k = matriculasCamion_(camion).length;
+  if (n < 2 && k > 1) return 'CAMIONES (' + k + ')';
+  return 'CAMIÓN' + (n >= 2 ? ' ' + (idx + 1) : '');
+}
+
 function camionesValidos_(camiones) {
   return Array.isArray(camiones) ? camiones.filter(function (c) { return c && c.matricula; }) : [];
 }
@@ -726,8 +775,9 @@ function sumaReparto_(r) {
 /** Texto de la franja: "CAMIÓN 2 · Matrícula 2210 MBX · Remolque R 0973 BFH". */
 function tituloCamionHtml_(camion, idx, n) {
   if (idx < 0) return '<b>SIN CAMIÓN ASIGNADO</b>';
-  return '<b>CAMIÓN' + (n >= 2 ? ' ' + (idx + 1) : '') + '</b> · Matrícula <b>' + escapeHtml(camion.matricula || '') +
-    '</b> · Remolque <b>' + escapeHtml(camion.remolque || '—') + '</b>';
+  return '<b>' + etiquetaCamion_(camion, idx, n) + '</b> · ' + matriculasCamion_(camion).map(function (m) {
+    return 'Matrícula <b>' + escapeHtml(m.matricula || '') + '</b> · Remolque <b>' + escapeHtml(m.remolque || '—') + '</b>';
+  }).join(' &nbsp;|&nbsp; ');
 }
 /**
  * Agrupa filas [{cerrada, camion (nº o -1), reparto (array o null), cargar,
@@ -778,31 +828,42 @@ function etiquetaParte_(parte) {
  *   trae "camion"/"reparto" se usan; si no, se buscan en los camiones.
  * Devuelve { html, filas (para imprimir), totContados, totCargar, totSobra, camiones }.
  */
-function tablaCargaFija_(lista, revisar, marcarAjustadas, camiones) {
+function tablaCargaFija_(lista, revisar, marcarAjustadas, camiones, limites) {
   revisar = revisar || {};
+  // limites (opcional): { 'NOMBRE TIENDA': límite de palets }. Si viene, sale
+  // la columna «Límite» y la suma de límites de las tiendas abiertas.
+  const conLimite = !!limites;
+  let totLimite = 0, tiendasSinLimite = 0;
+  function limiteDe_(tienda) {
+    const n = conLimite ? parseFloat(limites[tienda]) : NaN;
+    return !isNaN(n) && n > 0 ? n : null;
+  }
   camiones = camionesValidos_(camiones);
   let totContados = 0, totCargar = 0, totSobra = 0;
   const filas = lista.map(function (t) {
     const camion = typeof t.camion === 'number' ? t.camion : indiceCamionTienda_(camiones, t.tienda);
     const reparto = t.reparto !== undefined ? t.reparto : repartoTienda_(camiones, t.tienda);
     if (t.cerrada) return { tienda: t.tienda, cerrada: true, camion: camion, reparto: null };
+    const limite = limiteDe_(t.tienda);
+    if (conLimite) { if (limite === null) tiendasSinLimite++; else totLimite += limite; }
     const contados = Number(t.contados) || 0;
     const cargar = Number(t.cargar) || 0;
     const sobra = Math.max(0, contados - cargar);
     const cambio = revisar[t.tienda];
     totContados += contados; totCargar += cargar; totSobra += sobra;
     return {
-      tienda: t.tienda, cargar: cargar, sobra: sobra, camion: camion, reparto: reparto,
+      tienda: t.tienda, cargar: cargar, sobra: sobra, camion: camion, reparto: reparto, limite: limite,
       cambio: cambio, ajustada: marcarAjustadas && cargar !== contados && !cambio
     };
   });
   function filaHtml(f, cargar, sobra, parte) {
-    if (f.cerrada) return '<tr class="cerrada"><td class="tienda">' + escapeHtml(f.tienda) + '</td><td class="num" colspan="2">CERRADA</td></tr>';
+    if (f.cerrada) return '<tr class="cerrada"><td class="tienda">' + escapeHtml(f.tienda) + '</td><td class="num" colspan="' + (conLimite ? 3 : 2) + '">CERRADA</td></tr>';
     if (cargar === undefined) { cargar = f.cargar; sobra = f.sobra; }
-    return '<tr class="' + (f.cambio ? 'revisar' : (f.ajustada ? 'ajustada' : '')) + '"><td class="tienda">' + escapeHtml(f.tienda) +
+    return '<tr class="' + (f.cambio ? 'revisar' : (f.ajustada ? 'ajustada' : '')) + '"><td class="tienda">' + escapeHtml(quitarMarcaRepetida(f.tienda)) + iconoTiendaRepetidaHtml(f.tienda) +
         etiquetaParte_(parte) + (f.cambio ? etiquetaCambioConteo_(f.cambio) : '') + '</td>' +
       '<td class="num cargar' + (f.cambio ? ' revisar' : '') + '">' + cargar + '</td>' +
-      '<td class="num sobra' + (sobra ? '' : ' cero') + '">' + (sobra || '—') + '</td></tr>';
+      '<td class="num sobra' + (sobra ? '' : ' cero') + '">' + (sobra || '—') + '</td>' +
+      (conLimite ? '<td class="num limite' + (f.limite === null ? ' cero' : '') + '">' + (parte ? '' : (f.limite === null ? '—' : f.limite)) + '</td>' : '') + '</tr>';
   }
   const agr = agruparFilasPorCamion_(filas, camiones);
   let cuerpo;
@@ -810,23 +871,40 @@ function tablaCargaFija_(lista, revisar, marcarAjustadas, camiones) {
     cuerpo = filas.map(function (f) { return filaHtml(f); }).join('');
   } else {
     cuerpo = agr.grupos.map(function (g) {
-      return '<tr class="fila-camion' + (g.idx < 0 ? ' sin-camion' : '') + '"><td colspan="3">' + tituloCamionCortoHtml_(g.camion, g.idx, agr.n) + '</td></tr>' +
+      return '<tr class="fila-camion' + (g.idx < 0 ? ' sin-camion' : '') + '"><td colspan="' + (conLimite ? 4 : 3) + '">' + tituloCamionCortoHtml_(g.camion, g.idx, agr.n) + '</td></tr>' +
         g.items.map(function (it) { return filaHtml(it.f, it.cargar, it.sobra, it.parte); }).join('') +
         (agr.n >= 2 && g.idx >= 0
-          ? '<tr class="fila-subtotal-camion"><td>Subtotal camión ' + (g.idx + 1) + '</td><td class="num">' + g.cargar + '</td><td class="num">' + (g.sobra || '—') + '</td></tr>'
+          ? '<tr class="fila-subtotal-camion"><td>Subtotal camión ' + (g.idx + 1) + '</td><td class="num">' + g.cargar + '</td><td class="num">' + (g.sobra || '—') + '</td>' + (conLimite ? '<td></td>' : '') + '</tr>'
           : '');
     }).join('') + agr.cerradas.map(function (f) { return filaHtml(f); }).join('');
   }
   const html = '<div class="modal-tabla-scroll"><table class="modal-lista-tabla">' +
-    '<thead><tr><th>Tienda</th><th class="num">A cargar</th><th class="num">Sobrante</th></tr></thead>' +
+    '<thead><tr><th>Tienda</th><th class="num">A cargar</th><th class="num">Sobrante</th>' + (conLimite ? '<th class="num">Límite</th>' : '') + '</tr></thead>' +
     '<tbody>' + cuerpo + '</tbody>' +
-    '<tfoot><tr><td>Total palets' + (camiones.length >= 2 ? ' (' + camiones.length + ' camiones)' : '') + '</td><td class="num">' + totCargar + '</td><td class="num">' + totSobra + '</td></tr></tfoot>' +
+    '<tfoot><tr><td>Total palets' + (numCamiones_(camiones) >= 2 ? ' (' + numCamiones_(camiones) + ' camiones)' : '') + '</td><td class="num">' + totCargar + '</td><td class="num">' + totSobra + '</td>' + (conLimite ? '<td class="num limite">' + totLimite + '</td>' : '') + '</tr></tfoot>' +
   '</table></div>';
   const paletsCamion = camiones.map(function (c, i) {
     const g = agr ? agr.grupos.filter(function (x) { return x.idx === i; })[0] : null;
     return g ? g.cargar : 0;
   });
-  return { html: html, filas: filas, totContados: totContados, totCargar: totCargar, totSobra: totSobra, camiones: camiones, paletsCamion: paletsCamion };
+  return { html: html, filas: filas, totContados: totContados, totCargar: totCargar, totSobra: totSobra, camiones: camiones, paletsCamion: paletsCamion,
+    conLimite: conLimite, totLimite: totLimite, tiendasSinLimite: tiendasSinLimite };
+}
+
+/** Recuadro «Máximo de ruta por límite de tiendas»: suma de los límites de
+ *  las tiendas abiertas, para prever lo que podría entrar en la ruta. */
+function maximoRutaHtml_(tabla) {
+  if (!tabla.conLimite) return '';
+  const margen = tabla.totLimite - tabla.totCargar;
+  const pct = tabla.totLimite > 0 ? Math.min(100, Math.round(tabla.totCargar * 100 / tabla.totLimite)) : 0;
+  return '<div class="modal-maximo-ruta">' +
+    '<div class="fila"><span class="lbl">Máximo de ruta por límite de tiendas</span>' +
+      '<span class="val">' + tabla.totLimite + ' <small>palets</small></span></div>' +
+    '<div class="modal-envio-barra"><div class="modal-envio-barra-fill" style="width:' + pct + '%"></div></div>' +
+    '<div class="nota">' + tabla.totCargar + ' a cargar · ' +
+      (margen >= 0 ? 'caben ' + margen + ' más hasta el límite' : '<b>' + (-margen) + ' por encima del límite</b>') +
+      (tabla.tiendasSinLimite ? ' · ' + tabla.tiendasSinLimite + ' tienda(s) sin límite' : '') + '</div>' +
+  '</div>';
 }
 
 /** Franja de la tabla en pantalla: "CAMIÓN 2 · Matrícula 2210 MBX ·
@@ -834,8 +912,9 @@ function tablaCargaFija_(lista, revisar, marcarAjustadas, camiones) {
  *  ficha de la izquierda (fichasCamionesHtml_). */
 function tituloCamionCortoHtml_(camion, idx, n) {
   if (idx < 0) return '<b>SIN CAMIÓN ASIGNADO</b>';
-  return '<b>CAMIÓN' + (n >= 2 ? ' ' + (idx + 1) : '') + '</b> · Matrícula ' + escapeHtml(camion.matricula || '') +
-    (camion.remolque ? ' · Remolque ' + escapeHtml(camion.remolque) : '');
+  return '<b>' + etiquetaCamion_(camion, idx, n) + '</b> · ' + matriculasCamion_(camion).map(function (m) {
+    return 'Matrícula ' + escapeHtml(m.matricula || '') + (m.remolque ? ' · Remolque ' + escapeHtml(m.remolque) : '');
+  }).join(' &nbsp;|&nbsp; ');
 }
 
 /** Fichas de los camiones para la columna izquierda de los modales de
@@ -846,12 +925,23 @@ function fichasCamionesHtml_(camiones, paletsCamion) {
   if (!camiones || !camiones.length) return '';
   return '<div class="carga-fichas-camion">' + camiones.map(function (c, i) {
     const p = (paletsCamion && paletsCamion[i]) || 0;
-    const pasado = p > MAX_PALETS_CAMION;
+    const todos = matriculasCamion_(c);
+    // Con matrículas extra (sin repartir) el máximo es por camión: 33 × nº de camiones.
+    const pasado = p > MAX_PALETS_CAMION * todos.length;
     return '<div class="carga-ficha-camion">' +
-      '<div class="cab"><span>' + ICONO_CAMION_16_ + 'CAMIÓN' + (camiones.length >= 2 ? ' ' + (i + 1) : '') + '</span>' +
-        '<span class="palets' + (pasado ? ' pasado' : '') + '">' + p + ' palets' + (pasado ? ' · más de ' + MAX_PALETS_CAMION : '') + '</span></div>' +
-      '<div class="datos"><div><span class="lbl">Matrícula</span><b>' + escapeHtml(c.matricula || '—') + '</b></div>' +
-        '<div><span class="lbl">Remolque</span><b>' + escapeHtml(c.remolque || '—') + '</b></div></div>' +
+      '<div class="cab"><span>' + ICONO_CAMION_16_ + etiquetaCamion_(c, i, camiones.length) + '</span>' +
+        '<span class="palets' + (pasado ? ' pasado' : '') + '">' + p + ' palets' + (pasado ? ' · más de ' + (MAX_PALETS_CAMION * todos.length) : '') + '</span></div>' +
+      // Con varias matrículas, cada camión en su propia tarjeta numerada.
+      (todos.length > 1 ? '<div class="matriculas-varias">' : '') +
+      todos.map(function (m, j) {
+        return '<div class="matricula">' +
+          (todos.length > 1 ? '<div class="matricula-cab"><span class="matricula-num">' + (j + 1) + '</span>Camión ' + (j + 1) + '</div>' : '') +
+          '<div class="datos"><div><span class="lbl">Matrícula</span><b>' + escapeHtml(m.matricula || '—') + '</b></div>' +
+            '<div><span class="lbl">Remolque</span><b>' + escapeHtml(m.remolque || '—') + '</b></div></div>' +
+          (m.observacion ? '<div class="obs"><span class="lbl">Observación</span>' + escapeHtml(m.observacion) + '</div>' : '') +
+        '</div>';
+      }).join('') +
+      (todos.length > 1 ? '</div>' : '') +
     '</div>';
   }).join('') + '</div>';
 }
@@ -867,6 +957,8 @@ function fichasCamionesHtml_(camiones, paletsCamion) {
  *   onEditar:    si viene, lápiz al lado de la X para pasar a editar la carga
  *   onMatriculas: si viene (permiso «Ajustar carga»), botón para poner o
  *                 cambiar matrícula y remolque sin ajustar la carga
+ *   limites:     { 'NOMBRE TIENDA': límite } → columna «Límite» y recuadro
+ *                «Máximo de ruta por límite de tiendas» (suma de límites)
  * info.tipo 'contado': nadie ha ajustado todavía; se enseña lo contado.
  */
 function mostrarModalListaCarga(info, titulo, fechaTexto, extra) {
@@ -885,7 +977,7 @@ function mostrarModalListaCarga(info, titulo, fechaTexto, extra) {
     cuerpo = estadoCargaHtml_({ origen: tipo, hora: info.hora, por: info.enviadoPor }) +
       '<p class="modal-envio-nota">Este envío se hizo antes de que la app guardase la lista de carga, así que no hay lista para él. Aparecerá en los próximos envíos.</p>';
   } else {
-    tabla = tablaCargaFija_(lista, revisar, tipo === 'ajuste', info.camiones);
+    tabla = tablaCargaFija_(lista, revisar, tipo === 'ajuste', info.camiones, extra.limites || null);
     // tipo 'contado': aún no hay carga guardada, no hay hora ni autor.
     cuerpo = estadoCargaHtml_({ origen: tipo, hora: info.hora, por: info.enviadoPor }) +
       (hayRevisar
@@ -893,6 +985,7 @@ function mostrarModalListaCarga(info, titulo, fechaTexto, extra) {
             '<span>El conteo ha cambiado después de fijar la carga. Un responsable con permiso «Ajustar carga» tiene que verificarla.</span></div></div>'
         : '') +
       statsCargaHtml_(tabla.totContados, tabla.totCargar, tabla.totSobra) +
+      maximoRutaHtml_(tabla) +
       // Camiones con su matrícula a la izquierda; si no hay, se avisa.
       (tabla.camiones.length === 0
         ? '<div class="modal-envio-aviso modal-envio-alerta"><div class="modal-envio-aviso-titulo">' + ICONO_CAMION_16_ +
@@ -931,10 +1024,12 @@ function mostrarModalListaCarga(info, titulo, fechaTexto, extra) {
 }
 
 /**
- * Modal "Matrícula del camión": solo matrícula (obligatoria) y remolque de
- * cada camión, sin ajustar la carga. No se pueden añadir ni quitar camiones
- * ni tocar palets (eso es «Ajustar carga»). Sin camiones, se pone uno y
- * todas las tiendas van en él. Vale antes y después del definitivo.
+ * Modal "Matrícula del camión": matrícula (obligatoria), remolque y
+ * observación de cada camión, sin ajustar la carga ni tocar palets. Si las
+ * tiendas no están repartidas entre camiones se pueden añadir y quitar
+ * camiones (van como matrículas extra del mismo camión, ver
+ * matriculasCamion_); con la carga repartida solo se cambian sus datos.
+ * Vale antes y después del definitivo.
  *
  * datos: { titulo, fechaTexto, camiones: [{matricula, remolque, ...}],
  *          tipo: 'contado'|'ajuste'|'prevision'|'definitivo' (por defecto definitivo),
@@ -944,31 +1039,75 @@ function mostrarModalMatriculasDefinitivo(datos) {
   const custom = prepararModalCarga_();
   document.getElementById('modal-box').classList.remove('ancho');
   document.getElementById('modal-box').classList.add('medio');
-  const actuales = (Array.isArray(datos.camiones) && datos.camiones.length) ? datos.camiones : [{ matricula: '', remolque: '' }];
-  const lista = actuales.map(function (c) { return { matricula: (c && c.matricula) || '', remolque: (c && c.remolque) || '' }; });
+  const validos = camionesValidos_(datos.camiones);
+  // Sin repartir las tiendas (0 o 1 camión, con o sin matrículas extra) se
+  // pueden añadir y quitar camiones; con la carga repartida en varios, no.
+  const puedeAnadir = validos.length <= 1;
+  const actuales = validos.length ? (puedeAnadir ? matriculasCamion_(validos[0]) : validos) : [{ matricula: '', remolque: '', observacion: '' }];
+  const lista = actuales.map(function (c) { return { matricula: (c && c.matricula) || '', remolque: (c && c.remolque) || '', observacion: (c && c.observacion) || '' }; });
   function normalizar(t) {
     return String(t || '').toUpperCase().replace(/[^A-Z0-9 -]/g, '').replace(/\s+/g, ' ').replace(/^\s+/, '').slice(0, 15);
   }
 
   const tipo = datos.tipo || 'definitivo';
   const tipoTexto = { definitivo: 'Definitivo', prevision: 'Previsión', ajuste: 'Carga ajustada', contado: 'Lo contado' }[tipo] || '';
-  const nota = tipo === 'definitivo'
-    ? 'El definitivo ya está enviado: aquí solo se pone o se cambia la matrícula y el remolque. Los palets y el reparto de tiendas no cambian.'
-    : 'Aquí solo se pone o se cambia la matrícula y el remolque, sin ajustar la carga: los palets no cambian y el conteo no se bloquea.' +
-      (lista.length > 1 ? '' : ' Para repartir las tiendas en varios camiones, usa «Ajustar carga».');
+  const nota = !puedeAnadir
+    ? 'La carga está repartida en ' + lista.length + ' camiones: aquí solo se cambia la matrícula, el remolque y la observación de cada uno. Para añadir o quitar camiones, usa «Ajustar carga».'
+    : (tipo === 'definitivo'
+      ? 'El definitivo ya está enviado: aquí solo se ponen o se cambian las matrículas. Los palets no cambian.'
+      : 'Aquí se ponen o se cambian las matrículas sin ajustar la carga: los palets no cambian y el conteo no se bloquea.') +
+      ' Puedes poner varios camiones; para repartir las tiendas entre ellos, usa «Ajustar carga».';
 
   custom.innerHTML =
     cabeceraModalCarga_('Matrícula del camión', datos.titulo + (tipoTexto ? ' · ' + tipoTexto : '') + ' · ' + datos.fechaTexto, '') +
     '<p class="modal-envio-nota" style="margin:4px 0 12px;">' + escapeHtml(nota) + '</p>' +
-    '<div class="modal-camiones"><div class="modal-camiones-lista">' +
-      lista.map(function (c, k) {
-        return '<div class="modal-camion" data-k="' + k + '">' +
-          '<span class="modal-camion-num">' + (k + 1) + '</span>' +
-          '<label class="modal-camion-campo"><span>Matrícula</span><input type="text" class="cam-matricula" data-k="' + k + '" maxlength="15" autocomplete="off" placeholder="Matrícula" value="' + escapeHtml(c.matricula) + '"></label>' +
-          '<label class="modal-camion-campo"><span>Remolque</span><input type="text" class="cam-remolque" data-k="' + k + '" maxlength="15" autocomplete="off" placeholder="Remolque" value="' + escapeHtml(c.remolque) + '"></label>' +
-        '</div>';
-      }).join('') +
-    '</div><div class="modal-camiones-aviso"></div></div>';
+    '<div class="modal-camiones"><div class="modal-camiones-lista"></div>' +
+      (puedeAnadir ? '<button type="button" class="modal-camiones-add">+ Añadir camión</button>' : '') +
+      '<div class="modal-camiones-aviso"></div></div>';
+  const cont = custom.querySelector('.modal-camiones-lista');
+  const btnAdd = custom.querySelector('.modal-camiones-add');
+
+  function pintar() {
+    cont.innerHTML = lista.map(function (c, k) {
+      return '<div class="modal-camion" data-k="' + k + '">' +
+        '<span class="modal-camion-num">' + (k + 1) + '</span>' +
+        '<label class="modal-camion-campo"><span>Matrícula</span><input type="text" class="cam-matricula" data-k="' + k + '" maxlength="15" autocomplete="off" placeholder="Matrícula" value="' + escapeHtml(c.matricula) + '"></label>' +
+        '<label class="modal-camion-campo"><span>Remolque</span><input type="text" class="cam-remolque" data-k="' + k + '" maxlength="15" autocomplete="off" placeholder="Remolque" value="' + escapeHtml(c.remolque) + '"></label>' +
+        (puedeAnadir && lista.length > 1
+          ? '<button type="button" class="modal-camion-quitar" data-k="' + k + '" aria-label="Quitar camión ' + (k + 1) + '" title="Quitar camión">×</button>'
+          : '') +
+        htmlCampoObsCamion_(k, c.observacion) +
+      '</div>';
+    }).join('');
+    cont.querySelectorAll('input.cam-matricula, input.cam-remolque').forEach(function (inp) {
+      inp.oninput = function () {
+        const pos = inp.selectionStart;
+        const limpio = normalizar(inp.value);
+        if (limpio !== inp.value) { inp.value = limpio; try { inp.setSelectionRange(pos, pos); } catch (e) { /* nada */ } }
+        const k = Number(inp.getAttribute('data-k'));
+        if (inp.classList.contains('cam-matricula')) lista[k].matricula = limpio; else lista[k].remolque = limpio;
+        inp.classList.remove('pasado');
+      };
+    });
+    cont.querySelectorAll('input.cam-obs').forEach(function (inp) {
+      inp.oninput = function () { lista[Number(inp.getAttribute('data-k'))].observacion = inp.value; };
+    });
+    cont.querySelectorAll('.modal-camion-quitar').forEach(function (b) {
+      b.onclick = function () {
+        lista.splice(Number(b.getAttribute('data-k')), 1);
+        pintar();
+      };
+    });
+    if (btnAdd) btnAdd.style.display = lista.length >= 10 ? 'none' : '';
+  }
+  pintar();
+  if (btnAdd) btnAdd.onclick = function () {
+    if (lista.length >= 10) return;
+    lista.push({ matricula: '', remolque: '', observacion: '' });
+    pintar();
+    const nuevo = cont.querySelector('input.cam-matricula[data-k="' + (lista.length - 1) + '"]');
+    if (nuevo) nuevo.focus();
+  };
 
   const actions = document.getElementById('modal-actions');
   actions.innerHTML =
@@ -976,16 +1115,6 @@ function mostrarModalMatriculasDefinitivo(datos) {
     '<button class="modal-confirm" id="modal-confirm-btn">Guardar matrícula</button>';
   document.getElementById('modal-overlay').style.display = 'flex';
 
-  custom.querySelectorAll('input.cam-matricula, input.cam-remolque').forEach(function (inp) {
-    inp.oninput = function () {
-      const pos = inp.selectionStart;
-      const limpio = normalizar(inp.value);
-      if (limpio !== inp.value) { inp.value = limpio; try { inp.setSelectionRange(pos, pos); } catch (e) { /* nada */ } }
-      const k = Number(inp.getAttribute('data-k'));
-      if (inp.classList.contains('cam-matricula')) lista[k].matricula = limpio; else lista[k].remolque = limpio;
-      inp.classList.remove('pasado');
-    };
-  });
   document.getElementById('modal-cancel-btn').onclick = function () {
     if (datos.onCancelar) datos.onCancelar(); else cerrarModal();
   };
@@ -994,8 +1123,9 @@ function mostrarModalMatriculasDefinitivo(datos) {
     for (let k = 0; k < lista.length; k++) {
       lista[k].matricula = lista[k].matricula.trim();
       lista[k].remolque = lista[k].remolque.trim();
+      lista[k].observacion = limpiarObsCamion_(lista[k].observacion);
       if (!lista[k].matricula) {
-        const inp = custom.querySelector('input.cam-matricula[data-k="' + k + '"]');
+        const inp = cont.querySelector('input.cam-matricula[data-k="' + k + '"]');
         if (inp) { inp.classList.add('pasado'); inp.focus(); }
         aviso.textContent = 'Falta la matrícula' + (lista.length > 1 ? ' del camión ' + (k + 1) : '') + '.';
         return;
@@ -1004,7 +1134,7 @@ function mostrarModalMatriculasDefinitivo(datos) {
     datos.onGuardar(lista);
   };
   setTimeout(function () {
-    const primero = custom.querySelector('input.cam-matricula');
+    const primero = cont.querySelector('input.cam-matricula');
     if (primero) primero.focus();
   }, 50);
 }
@@ -1014,11 +1144,14 @@ function mostrarModalMatriculasDefinitivo(datos) {
  *
  * datos: {
  *   titulo, fechaTexto,
- *   filas: [{ nombre, contados, limite, otros, cerrada, cargar, cambio: {antes, ahora}|null }],
+ *   filas: [{ nombre, contados, limite, otros, cerrada, cargar, cambio: {antes, ahora}|null,
+ *            sobrestock (palets de sobrestock contados), sobrestockTexto (de qué nave),
+ *            quitarSobrestock (los que ya se decidió quitar) }],
  *   carga: carga vigente (para decir quién la ajustó) o null,
  *   camiones: camiones guardados [{matricula, remolque, tiendas, parciales}] o null,
  *   tipoEnvio: 'prevision'|'definitivo'|null (si se abre en mitad de un envío),
- *   onGuardar: function(cargas, camiones) con cargas = { 'NOMBRE TIENDA': palets }
+ *   onGuardar: function(cargas, camiones, quitarSobrestock) con cargas = { 'NOMBRE TIENDA': palets }
+ *     y quitarSobrestock = { 'NOMBRE TIENDA': palets de sobrestock que no se cargan }
  *     y camiones = [{matricula, remolque, tiendas: ['NOMBRE TIENDA', ...],
  *       parciales: {'NOMBRE TIENDA': palets}}] ([] = sin camiones),
  *   onCancelar: opcional,
@@ -1047,8 +1180,8 @@ function mostrarModalAjustarCarga(datos) {
   // nº de camión (0, 1, ...), -1 si todavía no tiene o DIVIDIR si está
   // repartida entre varios (reparto[i] = palets en cada camión).
   const DIVIDIR = -2;
-  const guardados = camionesValidos_(datos.camiones);
-  const camiones = guardados.map(function (c) { return { matricula: c.matricula || '', remolque: c.remolque || '' }; });
+  const guardados = separarMatriculasExtra_(camionesValidos_(datos.camiones));
+  const camiones = guardados.map(function (c) { return { matricula: c.matricula || '', remolque: c.remolque || '', observacion: c.observacion || '' }; });
   const reparto = filasDatos.map(function (f) { return f.cerrada ? null : repartoTienda_(guardados, f.nombre); });
   const asignacion = filasDatos.map(function (f, i) {
     if (f.cerrada) return -1;
@@ -1059,7 +1192,8 @@ function mostrarModalAjustarCarga(datos) {
     if (f.cerrada) return '<tr class="cerrada"><td class="tienda">' + escapeHtml(quitarCodigoTienda(f.nombre)) + '</td><td class="num" colspan="5">CERRADA</td></tr>';
     const hayLimite = !isNaN(f.limite) && f.limite > 0;
     return '<tr class="' + (f.cambio ? 'revisar' : '') + '" data-fila="' + i + '">' +
-      '<td class="tienda">' + escapeHtml(quitarCodigoTienda(f.nombre)) + (f.cambio ? etiquetaCambioConteo_(f.cambio) : '') + '</td>' +
+      '<td class="tienda">' + escapeHtml(quitarCodigoTienda(f.nombre)) + (f.cambio ? etiquetaCambioConteo_(f.cambio) : '') +
+        (f.sobrestock > 0 ? '<button type="button" class="modal-quitar-tipo" data-tq="' + i + '" hidden></button>' : '') + '</td>' +
       '<td class="num contados' + (hayLimite && f.contados + f.otros > f.limite ? ' pasado' : '') + '">' + f.contados +
         (f.otros ? ' <span class="modal-palets-otros">+' + f.otros + ' vie/dom</span>' : '') + '</td>' +
       '<td class="num">' + (hayLimite ? f.limite : '—') + '</td>' +
@@ -1079,7 +1213,8 @@ function mostrarModalAjustarCarga(datos) {
 
   custom.innerHTML =
     cabeceraModalCarga_(revisar ? 'Verificar carga del camión' : 'Ajustar carga del camión',
-      datos.titulo + ' · ' + (enEnvio ? etiquetaTipo + ' · ' : '') + datos.fechaTexto, revisar ? 'rojo' : '') +
+      datos.titulo + ' · ' + (enEnvio ? etiquetaTipo + ' · ' : '') + datos.fechaTexto, revisar ? 'rojo' : '',
+      datos.desdeLapiz ? '<div class="modal-modo-edicion en-cabecera">' + ICONO_LAPIZ_12_ + 'Modo edición</div>' : '') +
     columnasCarga_(
     estadoCargaHtml_(datos.carga) +
     '<div class="modal-carga-stats"></div>' +
@@ -1089,7 +1224,6 @@ function mostrarModalAjustarCarga(datos) {
           '. La carga no se ha tocado: revísala y pulsa «' + (enEnvio ? 'Verificar y continuar' : 'Verificar carga') + '».</span></div></div>'
       : '') +
     '<div class="modal-carga-pasadas"></div>' +
-    (datos.desdeLapiz ? '<div class="modal-modo-edicion">' + ICONO_LAPIZ_12_ + 'Modo edición</div>' : '') +
     '<div class="modal-camiones">' +
       '<div class="modal-camiones-cab"><span class="modal-camiones-titulo">' + ICONO_CAMION_16_ + 'Camiones</span>' +
         '<span class="modal-camiones-ayuda">Matrícula y remolque (opcional) · máx. ' + MAX_PALETS_CAMION + ' palets por camión</span></div>' +
@@ -1123,6 +1257,88 @@ function mostrarModalAjustarCarga(datos) {
     const v = parseInt(inp.value, 10);
     return isNaN(v) || v < 0 ? 0 : v;
   }
+  // SOBRESTOCK: al quitar palets de una tienda que tiene sobrestock se
+  // pregunta si se quitan palets normales o de sobrestock. tipoQuitar[i] =
+  // 'sob' | 'normal' | null (aún no se ha elegido / no se quita nada).
+  const tipoQuitar = filasDatos.map(function (f) {
+    if (f.cerrada || !(f.sobrestock > 0) || !(f.cargar < f.contados)) return null;
+    return f.quitarSobrestock > 0 ? 'sob' : 'normal';
+  });
+  // Palets de sobrestock que de verdad no se cargan en la fila i. Si se
+  // quitan más de los que hay del tipo elegido, el resto sale del otro.
+  function sobrestockQuitado(i, v) {
+    const f = filasDatos[i];
+    const quitar = Math.max(0, f.contados - v);
+    if (!quitar || !(f.sobrestock > 0)) return 0;
+    const normales = Math.max(0, f.contados - f.sobrestock);
+    if (tipoQuitar[i] === 'sob') return Math.min(f.sobrestock, quitar);
+    return Math.min(f.sobrestock, Math.max(0, quitar - normales));
+  }
+  function preguntarTipoQuitar(i, alElegir, alCancelar) {
+    const f = filasDatos[i];
+    const v = cargaFila(i);
+    const quitar = f.contados - v;
+    const previo = document.getElementById('pregunta-quitar-overlay');
+    if (previo) previo.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'pregunta-quitar-overlay';
+    overlay.className = 'modal-overlay confirm-puntual-overlay';
+    overlay.style.display = 'flex';
+    const opcion = function (valorOp, titulo, detalle, marcada) {
+      return '<label class="pregunta-quitar-opcion' + (marcada ? ' marcada' : '') + '">' +
+        '<input type="radio" name="tipo-quitar" value="' + valorOp + '"' + (marcada ? ' checked' : '') + '>' +
+        '<span><b>' + titulo + '</b><small>' + detalle + '</small></span></label>';
+    };
+    const elegido = tipoQuitar[i] || 'normal';
+    overlay.innerHTML =
+      '<div class="modal-box confirm-puntual-box pregunta-quitar-box" role="alertdialog" aria-modal="true" aria-labelledby="pregunta-quitar-titulo">' +
+        '<div class="confirm-puntual-icono">' + ICONO_PALET_CAMION_20_ + '</div>' +
+        '<h3 id="pregunta-quitar-titulo">¿Qué palets quieres quitar?</h3>' +
+        '<div class="confirm-puntual-cuerpo">' +
+          '<p><b>' + escapeHtml(quitarCodigoTienda(f.nombre)) + '</b>: quitas <b>' + quitar + (quitar === 1 ? ' palet' : ' palets') + '</b> (de ' + f.contados + ' a ' + v + ').</p>' +
+          opcion('normal', 'Palets normales', 'Se quitan en el orden de siempre: PTA → CART. → 60', elegido === 'normal') +
+          opcion('sob', 'Palets de sobrestock', 'Tiene ' + f.sobrestock + ' de sobrestock' + (f.sobrestockTexto ? ': ' + escapeHtml(f.sobrestockTexto) : ''), elegido === 'sob') +
+        '</div>' +
+        '<div class="modal-actions">' +
+          '<button type="button" class="modal-cancel" data-pq="no">Cancelar</button>' +
+          '<button type="button" class="modal-confirm" data-pq="si">Quitar ' + quitar + (quitar === 1 ? ' palet' : ' palets') + '</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(overlay);
+    overlay.querySelectorAll('input[name="tipo-quitar"]').forEach(function (r) {
+      r.onchange = function () {
+        overlay.querySelectorAll('.pregunta-quitar-opcion').forEach(function (l) { l.classList.toggle('marcada', l.querySelector('input').checked); });
+      };
+    });
+    function cerrar() { overlay.remove(); document.removeEventListener('keydown', teclas, true); }
+    function teclas(e) {
+      if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); cerrar(); if (alCancelar) alCancelar(); }
+    }
+    document.addEventListener('keydown', teclas, true);
+    overlay.querySelector('[data-pq="no"]').onclick = function () { cerrar(); if (alCancelar) alCancelar(); };
+    overlay.querySelector('[data-pq="si"]').onclick = function () {
+      const r = overlay.querySelector('input[name="tipo-quitar"]:checked');
+      cerrar();
+      alElegir(r ? r.value : 'normal');
+    };
+    setTimeout(function () { const b = overlay.querySelector('[data-pq="si"]'); if (b) b.focus(); }, 30);
+  }
+  // Tras cambiar lo que se carga de la fila i (antes valía "antes"):
+  // si ahora se quitan palets de una tienda con sobrestock y aún no se ha
+  // elegido de qué tipo, se pregunta. Si se cancela, se vuelve a lo de antes.
+  function trasCambiarCarga(i, antes) {
+    const f = filasDatos[i];
+    const v = cargaFila(i);
+    if (!(f.sobrestock > 0) || v >= f.contados) { tipoQuitar[i] = null; refrescar(); return; }
+    if (tipoQuitar[i]) { refrescar(); return; }
+    refrescar();
+    preguntarTipoQuitar(i, function (tipo) { tipoQuitar[i] = tipo; refrescar(); }, function () {
+      const inp = custom.querySelector('input[data-i="' + i + '"]');
+      if (inp) inp.value = antes;
+      if (antes >= f.contados) tipoQuitar[i] = null;
+      refrescar();
+    });
+  }
   function normalizarMatricula(t) {
     return String(t || '').toUpperCase().replace(/[^A-Z0-9 -]/g, '').replace(/\s+/g, ' ').replace(/^\s+/, '').slice(0, 15);
   }
@@ -1148,6 +1364,7 @@ function mostrarModalAjustarCarga(datos) {
         '<label class="modal-camion-campo"><span>Remolque</span><input type="text" class="cam-remolque" data-k="' + k + '" maxlength="15" autocomplete="off" placeholder="Remolque" value="' + escapeHtml(c.remolque) + '"></label>' +
         '<span class="modal-camion-total" data-t="' + k + '"></span>' +
         '<button type="button" class="modal-camion-quitar" data-k="' + k + '" aria-label="Quitar camión ' + (k + 1) + '" title="Quitar camión">×</button>' +
+        htmlCampoObsCamion_(k, c.observacion) +
       '</div>';
     }).join('');
     listaCamiones.querySelectorAll('input.cam-matricula, input.cam-remolque').forEach(function (inp) {
@@ -1160,6 +1377,9 @@ function mostrarModalAjustarCarga(datos) {
         else camiones[k].remolque = limpio;
         refrescar();
       };
+    });
+    listaCamiones.querySelectorAll('input.cam-obs').forEach(function (inp) {
+      inp.oninput = function () { camiones[Number(inp.getAttribute('data-k'))].observacion = inp.value; };
     });
     listaCamiones.querySelectorAll('.modal-camion-quitar').forEach(function (b) {
       b.onclick = function () { quitarCamion(Number(b.getAttribute('data-k'))); };
@@ -1222,7 +1442,7 @@ function mostrarModalAjustarCarga(datos) {
     if (camiones.length >= 10) return;
     // Al pasar de 1 a 2 camiones, las tiendas se quedan en el camión 1.
     if (camiones.length === 1) filasDatos.forEach(function (f, i) { if (!f.cerrada) asignacion[i] = 0; });
-    camiones.push({ matricula: '', remolque: '' });
+    camiones.push({ matricula: '', remolque: '', observacion: '' });
     reparto.forEach(function (r) { if (r) r.push(0); });
     pintarCamiones();
     refrescar();
@@ -1282,6 +1502,15 @@ function mostrarModalAjustarCarga(datos) {
       if (falta) sinCamion++;
       const sel = custom.querySelector('select.sel-camion[data-c="' + i + '"]');
       if (sel) sel.classList.toggle('falta', falta);
+      const tq = custom.querySelector('[data-tq="' + i + '"]');
+      if (tq) {
+        const qs = (!vacio && v < f.contados) ? sobrestockQuitado(i, v) : 0;
+        const quitados = Math.max(0, f.contados - v);
+        tq.hidden = !(quitados > 0 && tipoQuitar[i]);
+        tq.textContent = qs > 0 ? 'Sin cargar: ' + qs + ' de sobrestock' + (quitados - qs > 0 ? ' + ' + (quitados - qs) + ' normales' : '') : 'Sin cargar: palets normales';
+        tq.title = 'Pulsa para cambiar qué palets se quitan';
+        tq.classList.toggle('es-sob', qs > 0);
+      }
       inp.classList.toggle('pasado', pasado || vacio);
       q.classList.toggle('pasado', pasado || vacio);
       q.classList.toggle('cero', !vacio && !pasado && v === f.contados);
@@ -1344,11 +1573,23 @@ function mostrarModalAjustarCarga(datos) {
   custom.querySelectorAll('.modal-palets-ctrl button').forEach(function (b) {
     b.onclick = function () {
       const inp = custom.querySelector('input[data-i="' + b.getAttribute('data-i') + '"]');
-      inp.value = Math.max(0, valor(inp) + Number(b.getAttribute('data-d')));
-      refrescar();
+      const antes = valor(inp);
+      inp.value = Math.max(0, antes + Number(b.getAttribute('data-d')));
+      trasCambiarCarga(Number(b.getAttribute('data-i')), antes);
     };
   });
-  inputs.forEach(function (inp) { inp.oninput = refrescar; });
+  inputs.forEach(function (inp) {
+    let antes = valor(inp);
+    inp.onfocus = function () { antes = valor(inp); };
+    inp.oninput = refrescar;
+    inp.onchange = function () { if (inp.value !== '') trasCambiarCarga(Number(inp.getAttribute('data-i')), antes); antes = valor(inp); };
+  });
+  custom.querySelectorAll('.modal-quitar-tipo').forEach(function (b) {
+    b.onclick = function () {
+      const i = Number(b.getAttribute('data-tq'));
+      preguntarTipoQuitar(i, function (tipo) { tipoQuitar[i] = tipo; refrescar(); });
+    };
+  });
   selects.forEach(function (s) {
     s.onchange = function () {
       const i = Number(s.getAttribute('data-c'));
@@ -1377,6 +1618,7 @@ function mostrarModalAjustarCarga(datos) {
 
   document.getElementById('modal-restablecer-btn').onclick = function () {
     inputs.forEach(function (inp) { inp.value = filasDatos[inp.getAttribute('data-i')].contados; });
+    tipoQuitar.forEach(function (t, i) { tipoQuitar[i] = null; });
     refrescar();
   };
   function cancelar() {
@@ -1396,6 +1638,7 @@ function mostrarModalAjustarCarga(datos) {
       return {
         matricula: c.matricula.trim(),
         remolque: c.remolque.trim(),
+        observacion: limpiarObsCamion_(c.observacion),
         tiendas: filasDatos.filter(function (f, i) { return camionDeFila(i) === k; }).map(function (f) { return f.nombre; }),
         parciales: parciales
       };
@@ -1430,7 +1673,13 @@ function mostrarModalAjustarCarga(datos) {
     if (sinCamion) { sinCamion.focus(); return; }
     const descuadre = custom.querySelector('tr.fila-reparto.mal input');
     if (descuadre) { descuadre.focus(); return; }
-    datos.onGuardar(cargas, camionesParaGuardar());
+    const quitarSob = {};
+    inputs.forEach(function (inp) {
+      const i = Number(inp.getAttribute('data-i'));
+      const qs = sobrestockQuitado(i, valor(inp));
+      if (qs > 0) quitarSob[filasDatos[i].nombre] = qs;
+    });
+    datos.onGuardar(cargas, camionesParaGuardar(), quitarSob);
   };
 }
 
@@ -1524,7 +1773,7 @@ function imprimirListaCarga_(titulo, fechaTexto, tipoTexto, filas, totCargar, to
     '<p>' + escapeHtml(fechaTexto) + ' · ' + tipoTexto + '</p>' +
     '<table><tr><th style="' + celda + '">TIENDA</th><th class="n" style="' + celda + '">TOTAL</th><th class="n" style="' + celda + '">SOBRANTE</th></tr>' +
     cuerpo +
-    '<tr><td style="' + celda + 'font-weight:bold;background:#eee;">TOTAL PALETS' + (camiones.length >= 2 ? ' (' + camiones.length + ' camiones)' : '') + '</td><td class="n" style="' + celda + 'font-weight:bold;background:#eee;">' + totCargar + '</td><td class="n" style="' + celda + 'font-weight:bold;background:#eee;">' + totSobra + '</td></tr>' +
+    '<tr><td style="' + celda + 'font-weight:bold;background:#eee;">TOTAL PALETS' + (numCamiones_(camiones) >= 2 ? ' (' + numCamiones_(camiones) + ' camiones)' : '') + '</td><td class="n" style="' + celda + 'font-weight:bold;background:#eee;">' + totCargar + '</td><td class="n" style="' + celda + 'font-weight:bold;background:#eee;">' + totSobra + '</td></tr>' +
     '</table></body></html>';
 
   const viejo = document.getElementById('iframe-lista-carga');
@@ -1563,7 +1812,9 @@ function textoListaCargaWhatsApp_(titulo, fechaTexto, tipoTexto, filas, totCarga
       if (!g.items.length) return;
       lineas.push(g.idx < 0
         ? '*SIN CAMIÓN ASIGNADO*'
-        : '*CAMIÓN' + (agr.n >= 2 ? ' ' + (g.idx + 1) : '') + '* · Matrícula ' + (g.camion.matricula || '') + ' · Remolque ' + (g.camion.remolque || '—'));
+        : '*' + etiquetaCamion_(g.camion, g.idx, agr.n) + '* · ' + matriculasCamion_(g.camion).map(function (m) {
+            return 'Matrícula ' + (m.matricula || '') + ' · Remolque ' + (m.remolque || '—');
+          }).join(' | '));
       g.items.forEach(function (it) { lineas.push(linea(it.f, it.cargar, it.sobra, it.parte)); });
       if (agr.n >= 2 && g.idx >= 0) lineas.push('_Subtotal camión ' + (g.idx + 1) + ': ' + g.cargar + '_');
       lineas.push('');
@@ -1571,7 +1822,7 @@ function textoListaCargaWhatsApp_(titulo, fechaTexto, tipoTexto, filas, totCarga
     agr.cerradas.forEach(function (f) { lineas.push(linea(f)); });
   }
   if (lineas[lineas.length - 1] !== '') lineas.push('');
-  lineas.push('*Total palets: ' + totCargar + '*' + (camiones.length >= 2 ? ' (' + camiones.length + ' camiones)' : '') +
+  lineas.push('*Total palets: ' + totCargar + '*' + (numCamiones_(camiones) >= 2 ? ' (' + numCamiones_(camiones) + ' camiones)' : '') +
     ' · Sobrante: ' + totSobra);
   return lineas.join('\n');
 }
@@ -1595,7 +1846,9 @@ function imagenListaCarga_(titulo, fechaTexto, tipoTexto, filas, totCargar, totS
       if (!g.items.length) return;
       items.push({ k: 'camion', sin: g.idx < 0, texto: g.idx < 0
         ? 'SIN CAMIÓN ASIGNADO'
-        : 'CAMIÓN' + (agr.n >= 2 ? ' ' + (g.idx + 1) : '') + ' · ' + (g.camion.matricula || '') + ' · Remolque ' + (g.camion.remolque || '—') });
+        : etiquetaCamion_(g.camion, g.idx, agr.n) + ' · ' + matriculasCamion_(g.camion).map(function (m) {
+            return (m.matricula || '') + ' · Remolque ' + (m.remolque || '—');
+          }).join(' | ') });
       g.items.forEach(function (it) { fila(it.f, it.cargar, it.sobra, it.parte); });
       if (agr.n >= 2 && g.idx >= 0) items.push({ k: 'subtotal', texto: 'Subtotal camión ' + (g.idx + 1), cargar: g.cargar, sobra: g.sobra });
     });
@@ -1671,7 +1924,7 @@ function imagenListaCarga_(titulo, fechaTexto, tipoTexto, filas, totCargar, totS
   ctx.fillStyle = '#1c2430'; ctx.fillRect(0, y, W, 2);
   ctx.fillStyle = '#f4f5f7'; ctx.fillRect(0, y + 2, W, PIE - 2);
   const ty = y + PIE / 2 + 1;
-  txt('Total palets' + (camiones.length >= 2 ? ' (' + camiones.length + ' camiones)' : ''), PAD, ty, 15, 'bold', '#1c2430');
+  txt('Total palets' + (numCamiones_(camiones) >= 2 ? ' (' + numCamiones_(camiones) + ' camiones)' : ''), PAD, ty, 15, 'bold', '#1c2430');
   txt(String(totCargar), xCargar, ty, 18, 'bold', '#1c2430', 'center');
 
   return new Promise(function (resolve, reject) {
@@ -1716,12 +1969,17 @@ function compartirListaCargaWhatsApp_(titulo, fechaTexto, tipoTexto, filas, totC
   // WhatsApp Web que ya tiene abierta el usuario). Se copia la imagen y se
   // pega con Ctrl+V en el grupo, en su WhatsApp de siempre. El portapapeles
   // se pide ya, dentro del clic.
-  let copiada = Promise.reject(new Error('sin portapapeles de imágenes'));
+  // El "no se puede" solo se crea si de verdad hace falta: si se creaba de
+  // antemano y luego sí se copiaba la imagen, se quedaba suelto sin que nadie
+  // lo recogiera y saltaba el aviso rojo «Ha fallado algo en la app» aunque
+  // la lista se hubiera copiado bien.
+  let copiada = null;
   try {
     if (navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem !== 'undefined') {
       copiada = navigator.clipboard.write([new ClipboardItem({ 'image/png': imagen })]);
     }
-  } catch (e) { /* se prueba con el texto */ }
+  } catch (e) { copiada = null; /* se prueba con el texto */ }
+  if (!copiada) copiada = Promise.reject(new Error('sin portapapeles de imágenes'));
   copiada.then(function () {
     mostrarToast('Lista copiada como imagen. Ve a WhatsApp, abre el grupo y pulsa Ctrl+V');
   }).catch(function () {
@@ -1732,6 +1990,227 @@ function compartirListaCargaWhatsApp_(titulo, fechaTexto, tipoTexto, filas, totC
       }).catch(function () { mostrarToast('No se pudo copiar la lista', true); });
     } catch (e) { mostrarToast('No se pudo copiar la lista', true); }
   });
+}
+
+/* ---------------- FACTURACIÓN (email aparte a contabilidad) ---------------- */
+
+/** Suma días a una fecha 'YYYY-MM-DD' (sin líos de zona horaria). */
+function sumarDiasFechaFact_(f, n) {
+  const p = String(f).split('-').map(Number);
+  const d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n));
+  return d.toISOString().slice(0, 10);
+}
+function fechaCortaFact_(f) { const p = String(f).split('-'); return p[2] + '/' + p[1] + '/' + p[0]; }
+
+/**
+ * Modal «Facturación»: palets de la CARGA AJUSTADA por tienda y, si se
+ * quiere, repartidos en varias fechas de facturación (una columna por
+ * fecha). Cada tienda tiene que sumar exactamente su carga ajustada; si
+ * no, no deja enviar (el servidor lo vuelve a comprobar).
+ * datos = { nombre, fechaTexto, fecha: 'YYYY-MM-DD', emails: [], lista: [{tienda, cargar}] }
+ * onEnviar(fechas, lineas, callback): fechas = ['YYYY-MM-DD'...],
+ *   lineas = { 'TIENDA': [palets por fecha] }; callback(ok, mensaje).
+ */
+function mostrarModalFacturacion(datos, onEnviar) {
+  const tiendas = (datos.lista || []).map(function (t) { return { tienda: t.tienda, cargar: Number(t.cargar) || 0 }; });
+  const totalCarga = tiendas.reduce(function (a, t) { return a + t.cargar; }, 0);
+  const st = {
+    fechas: [datos.fecha],
+    // valores[tienda] = [palets por fecha]; al empezar, todo en la 1ª fecha.
+    valores: {}
+  };
+  tiendas.forEach(function (t) { st.valores[t.tienda] = [t.cargar]; });
+
+  const box = document.getElementById('modal-box');
+  box.classList.remove('medio', 'usuario-form', 'peligro');
+  box.classList.add('ancho', 'facturacion-modal');
+  document.getElementById('modal-title').style.display = 'none';
+  document.getElementById('modal-text').style.display = 'none';
+  document.getElementById('modal-textarea').style.display = 'none';
+  const custom = document.getElementById('modal-custom');
+  custom.style.display = 'block';
+
+  const SVG_DOC = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/></svg>';
+  const SVG_X = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+
+  function suma_(t) { return st.valores[t.tienda].reduce(function (a, n) { return a + (Number(n) || 0); }, 0); }
+  function dividir_() { return st.fechas.length > 1; }
+
+  function pintar_() {
+    const div = dividir_();
+    box.classList.toggle('facturacion-dividida', div);
+    const cab = st.fechas.map(function (f, i) {
+      return '<th class="col-fecha"><div class="cab-fecha"><input type="date" data-fecha-i="' + i + '" value="' + f + '">' +
+        (div ? '<button type="button" class="quitar-fecha" data-quitar-i="' + i + '" title="Quitar esta fecha">' + SVG_X + '</button>' : '') + '</div></th>';
+    }).join('');
+    const filas = tiendas.map(function (t, ti) {
+      return '<tr data-ti="' + ti + '"><td class="nom">' + escapeHtml(t.tienda) + '</td><td class="cont">' + t.cargar + '</td>' +
+        st.fechas.map(function (f, i) {
+          const v = st.valores[t.tienda][i];
+          return div
+            ? '<td><input type="number" min="0" step="1" inputmode="numeric" class="fact-celda" data-ti="' + ti + '" data-i="' + i + '" value="' + v + '"></td>'
+            : '<td><span class="fact-fijo">' + v + '</span></td>';
+        }).join('') +
+        (div ? '<td class="tot"></td><td class="aviso"></td>' : '') + '</tr>';
+    }).join('');
+
+    custom.innerHTML =
+      '<div class="modal-envio-cabecera">' +
+        '<div class="modal-envio-cabecera-icono fact-icono">' + SVG_DOC + '</div>' +
+        '<div class="modal-envio-cabecera-texto"><div class="nombre">' + escapeHtml(datos.nombre) + ' · Facturación</div>' +
+        '<div class="fecha">Carga ajustada del ' + escapeHtml(datos.fechaTexto) + '</div></div>' +
+      '</div>' +
+      '<div class="fact-para"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>' +
+        '<span>Se envía a <b>' + escapeHtml(datos.emails.join(', ')) + '</b>. No va a la agencia, no hace falta haber mandado previsión ni definitivo y <b>solo se puede enviar una vez</b>.</span></div>' +
+      '<div class="fact-barra">' +
+        '<label class="fact-switch-mini"><button type="button" class="fact-tog' + (div ? ' on' : '') + '" id="fact-tog" aria-pressed="' + div + '"></button><b>Dividir en fechas</b></label>' +
+        (div ? '<button type="button" class="fact-anadir-col" id="fact-anadir">+ Añadir fecha</button>' : '') +
+      '</div>' +
+      '<div class="fact-tabla-wrap"><table class="fact-tabla">' +
+        '<thead><tr><th class="nom">Tienda</th><th class="cont">Carga</th>' + cab + (div ? '<th class="tot">Total</th><th class="aviso"></th>' : '') + '</tr>' +
+        (div ? '' : '<tr class="sub"><th></th><th></th><th>Palets a facturar</th></tr>') + '</thead>' +
+        '<tbody>' + filas + '</tbody>' +
+        '<tfoot><tr><td class="nom">TOTAL PALETS</td><td class="cont">' + totalCarga + '</td>' +
+          st.fechas.map(function (f, i) { return '<td data-tot-i="' + i + '"></td>'; }).join('') + (div ? '<td class="tot" id="fact-tot"></td><td></td>' : '') + '</tr></tfoot>' +
+      '</table></div>' +
+      '<div class="fact-cuadre" id="fact-cuadre"></div>';
+
+    document.getElementById('modal-actions').innerHTML =
+      '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
+      '<button class="modal-confirm fact-enviar" id="modal-confirm-btn">Enviar a contabilidad</button>';
+    document.getElementById('modal-cancel-btn').onclick = cerrarModal;
+    document.getElementById('modal-confirm-btn').onclick = enviar_;
+
+    document.getElementById('fact-tog').onclick = function () {
+      if (dividir_()) {
+        // Volver a una sola fecha: todo junto en la primera.
+        st.fechas = [st.fechas[0]];
+        tiendas.forEach(function (t) { st.valores[t.tienda] = [t.cargar]; });
+      } else {
+        st.fechas = [st.fechas[0], sumarDiasFechaFact_(st.fechas[0], 1)];
+        tiendas.forEach(function (t) { st.valores[t.tienda] = [t.cargar, 0]; });
+      }
+      pintar_();
+    };
+    const btnAnadir = document.getElementById('fact-anadir');
+    if (btnAnadir) btnAnadir.onclick = function () {
+      if (st.fechas.length >= 10) { mostrarToast('Como mucho 10 fechas', true); return; }
+      st.fechas.push(sumarDiasFechaFact_(st.fechas[st.fechas.length - 1], 1));
+      tiendas.forEach(function (t) { st.valores[t.tienda].push(0); });
+      pintar_();
+    };
+    custom.querySelectorAll('[data-quitar-i]').forEach(function (b) {
+      b.onclick = function () {
+        const i = Number(b.getAttribute('data-quitar-i'));
+        st.fechas.splice(i, 1);
+        // Lo que había en esa fecha pasa a la primera que quede.
+        tiendas.forEach(function (t) {
+          const quitado = Number(st.valores[t.tienda].splice(i, 1)[0]) || 0;
+          st.valores[t.tienda][0] = (Number(st.valores[t.tienda][0]) || 0) + quitado;
+        });
+        pintar_();
+      };
+    });
+    custom.querySelectorAll('[data-fecha-i]').forEach(function (inp) {
+      inp.onchange = function () { st.fechas[Number(inp.getAttribute('data-fecha-i'))] = inp.value; recalcular_(); };
+    });
+    custom.querySelectorAll('.fact-celda').forEach(function (inp) {
+      inp.oninput = function () {
+        const t = tiendas[Number(inp.getAttribute('data-ti'))];
+        const v = inp.value === '' ? 0 : Math.max(0, Math.floor(Number(inp.value) || 0));
+        st.valores[t.tienda][Number(inp.getAttribute('data-i'))] = v;
+        recalcular_();
+      };
+      inp.onfocus = function () { inp.select(); };
+    });
+    recalcular_();
+  }
+
+  // Totales, avisos por tienda y botón de enviar (sin repintar: no se pierde el foco).
+  function problemas_() {
+    const p = [];
+    const vistas = {};
+    st.fechas.forEach(function (f) {
+      if (!f) p.push('Falta poner alguna fecha.');
+      else if (vistas[f]) p.push('Hay fechas repetidas (' + fechaCortaFact_(f) + ').');
+      vistas[f] = true;
+    });
+    const mal = tiendas.filter(function (t) { return suma_(t) !== t.cargar; });
+    if (mal.length) p.push(mal.length + ' tienda(s) no suman lo que lleva la carga ajustada.');
+    return p;
+  }
+  function recalcular_() {
+    const div = dividir_();
+    let tot = 0;
+    st.fechas.forEach(function (f, i) {
+      const n = tiendas.reduce(function (a, t) { return a + (Number(st.valores[t.tienda][i]) || 0); }, 0);
+      tot += n;
+      const el = custom.querySelector('[data-tot-i="' + i + '"]');
+      if (el) el.textContent = n;
+    });
+    const elTot = document.getElementById('fact-tot');
+    if (elTot) elTot.textContent = tot;
+    if (div) {
+      custom.querySelectorAll('tbody tr').forEach(function (tr) {
+        const t = tiendas[Number(tr.getAttribute('data-ti'))];
+        const sm = suma_(t), d = sm - t.cargar;
+        tr.classList.toggle('dif', d !== 0);
+        tr.querySelector('td.tot').textContent = sm;
+        tr.querySelector('td.aviso').innerHTML = d ? '<span class="fact-dif">' + (d > 0 ? 'sobran ' : 'faltan ') + Math.abs(d) + '</span>' : '';
+      });
+      custom.querySelectorAll('.fact-celda').forEach(function (inp) { inp.classList.toggle('cero', !(Number(inp.value) > 0)); });
+    }
+    const p = problemas_();
+    const caja = document.getElementById('fact-cuadre');
+    caja.className = 'fact-cuadre ' + (p.length ? 'mal' : 'ok');
+    caja.textContent = p.length ? '⚠ ' + p.join(' ') : '✓ Cuadra con la carga ajustada: ' + tot + ' palets' + (div ? ' repartidos en ' + st.fechas.length + ' fechas' : ' con fecha ' + fechaCortaFact_(st.fechas[0]));
+    const btn = document.getElementById('modal-confirm-btn');
+    btn.disabled = p.length > 0;
+    btn.title = p.length ? 'El reparto tiene que cuadrar con la carga ajustada' : '';
+  }
+
+  function enviar_() {
+    if (problemas_().length) return;
+    const lineas = {};
+    tiendas.forEach(function (t) { lineas[t.tienda] = st.valores[t.tienda].map(function (n) { return Number(n) || 0; }); });
+    const fechas = st.fechas.slice();
+    mostrarModalCargando('Enviando la facturación a contabilidad, espere por favor…');
+    onEnviar(fechas, lineas, function (ok, mensaje) {
+      if (!ok && /permiso/i.test(mensaje || '')) { mostrarModalSinPermiso(); return; }
+      mostrarModalResultadoEnvio(ok, mensaje);
+    });
+  }
+
+  pintar_();
+  document.getElementById('modal-overlay').style.display = 'flex';
+}
+
+/** Ojo de «Facturar»: enseña lo que se envió a contabilidad (el mismo email). */
+function mostrarModalVerFacturacion(nombre, enviada) {
+  const box = document.getElementById('modal-box');
+  box.classList.remove('medio', 'usuario-form', 'peligro');
+  box.classList.add('ancho', 'facturacion-modal');
+  document.getElementById('modal-title').style.display = 'none';
+  document.getElementById('modal-text').style.display = 'none';
+  document.getElementById('modal-textarea').style.display = 'none';
+  const custom = document.getElementById('modal-custom');
+  custom.style.display = 'block';
+  custom.innerHTML =
+    '<div class="modal-envio-cabecera">' +
+      '<div class="modal-envio-cabecera-icono fact-icono fact-ok"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg></div>' +
+      '<div class="modal-envio-cabecera-texto"><div class="nombre">' + escapeHtml(nombre) + ' · Facturación enviada</div>' +
+      '<div class="fecha">' + escapeHtml([enviada.dia, enviada.hora ? enviada.hora + ' h' : '', enviada.usuario ? 'por ' + enviada.usuario : ''].filter(Boolean).join(' · ')) + '</div></div>' +
+    '</div>' +
+    '<div class="fact-ver-datos">' +
+      '<div><span>Para</span><b>' + escapeHtml((enviada.enviadoA || []).join(', ')) + '</b></div>' +
+      '<div><span>Asunto</span><b>' + escapeHtml(enviada.asunto || '') + '</b></div>' +
+    '</div>' +
+    '<iframe class="fact-ver-email" sandbox="" title="Email enviado"></iframe>';
+  // El HTML del email lo genera el servidor; va en un iframe sin permisos.
+  custom.querySelector('iframe').srcdoc = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body style="margin:14px;background:#fff">' + (enviada.html || '') + '</body></html>';
+  document.getElementById('modal-actions').innerHTML = '<button class="modal-cancel" id="modal-cancel-btn">Cerrar</button>';
+  document.getElementById('modal-cancel-btn').onclick = cerrarModal;
+  document.getElementById('modal-overlay').style.display = 'flex';
 }
 
 /** Estado intermedio "Enviando…": sin botones, sin posibilidad de cerrar mientras dura. */
@@ -1801,6 +2280,7 @@ function cerrarModal() {
   document.getElementById('modal-box').classList.remove('acerca-de');
   document.getElementById('modal-box').classList.remove('cambio-obligatorio');
   document.getElementById('modal-box').classList.remove('anadir-tienda-modal');
+  document.getElementById('modal-box').classList.remove('facturacion-modal', 'facturacion-dividida');
   document.getElementById('modal-title').style.display = '';
 }
 document.getElementById('modal-cerrar-x').onclick = cerrarModal;

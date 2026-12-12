@@ -32,7 +32,7 @@ function abrirGestorObservaciones(fechaInicial) {
   const fecha = (typeof fechaInicial === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(fechaInicial))
     ? fechaInicial
     : null;
-  GESTOR_OBS = { fecha: fecha, datosDia: null, tipo: null, seleccion: null, cargaId: 0, guardando: false };
+  GESTOR_OBS = { fecha: fecha, datosDia: null, tipo: null, seleccion: null, cargaId: 0, guardando: false, puntual: nuevoEstadoPuntualGestorObs_(), agrp: nuevoEstadoAgrpGestorObs_(), gp: nuevoEstadoGpGestorObs_(), tiendasConfig: null };
 
   document.getElementById('modal-box').classList.remove('ancho');
   document.getElementById('modal-box').classList.remove('usuario-form');
@@ -58,9 +58,17 @@ function abrirGestorObservaciones(fechaInicial) {
 
   // El botón Guardar solo se enciende cuando todo lo necesario está
   // rellenado. Se revisa tras cualquier cambio dentro del formulario.
-  ['input', 'change', 'click'].forEach(function (ev) {
-    custom.addEventListener(ev, function () { setTimeout(actualizarBotonGuardarGestor_, 0); });
-  });
+  // OJO: #modal-custom es el mismo hueco para TODAS las ventanas de la app,
+  // así que estos avisos se enganchan una sola vez (no en cada apertura) y
+  // actualizarBotonGuardarGestor_ no hace nada si la ventana abierta no es
+  // la de este gestor (si no, apagaba el "Guardar" de otras ventanas, p.ej.
+  // Grupos de palets, después de haber usado Bloqueos y cambios).
+  if (!custom.dataset.vigiaGestorObs) {
+    custom.dataset.vigiaGestorObs = '1';
+    ['input', 'change', 'click'].forEach(function (ev) {
+      custom.addEventListener(ev, function () { setTimeout(actualizarBotonGuardarGestor_, 0); });
+    });
+  }
   actualizarFormularioSegunTipo_();
   if (GESTOR_OBS.fecha) cargarDatosDiaGestorObs_(GESTOR_OBS.fecha);
 }
@@ -96,6 +104,15 @@ function crearFormularioGestorObs_() {
         '<button type="button" class="gestor-tipo-pill" data-tipo="cambio">' +
           '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>' +
           'Cambio puntual</button>' +
+        '<button type="button" class="gestor-tipo-pill" data-tipo="puntual">' +
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l1.6-5h14.8L21 9"/><path d="M3 9h18"/><path d="M4.5 9v11h15V9"/><path d="M9.5 20v-6h5v6"/></svg>' +
+          'Tienda puntual</button>' +
+        '<button type="button" class="gestor-tipo-pill" data-tipo="agrpuntual">' +
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/></svg>' +
+          'Agrupación puntual</button>' +
+        '<button type="button" class="gestor-tipo-pill" data-tipo="grupos">' +
+          '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="7" rx="1.5"/><rect x="3" y="14" width="18" height="7" rx="1.5"/></svg>' +
+          'Grupos de palets</button>' +
       '</div>' +
       '<div class="gestor-aviso" id="gestor-aviso-dia" style="display:none;margin-top:8px;">Ese día de la semana no tiene hoja de conteo: solo se puede añadir una nota general.</div>' +
     '</div>' +
@@ -113,6 +130,111 @@ function crearFormularioGestorObs_() {
       '<label>Agrupación destino</label>' +
       '<select id="gestor-destino-select"></select>' +
       '<div class="gestor-campo-ayuda" id="gestor-destino-ayuda"></div>' +
+    '</div>' +
+    // Plazo de entrega: en la columna izquierda (debajo de la agrupación
+    // destino) para que la derecha quepa sin scroll con las casillas especiales.
+    '<div class="gestor-campo" id="gestor-transito-campo" style="display:none;">' +
+      '<label>Plazo de entrega para este cambio</label>' +
+      '<div class="gestor-tipo-pills">' +
+        '<button type="button" class="gestor-tipo-pill gestor-transito-pill activa" data-opcion="actual">Mantener el plazo actual de la tienda</button>' +
+        '<button type="button" class="gestor-tipo-pill gestor-transito-pill" data-opcion="nuevo">Usar un plazo distinto solo para este cambio</button>' +
+      '</div>' +
+      '<select id="gestor-transito-select" style="display:none;margin-top:8px;"></select>' +
+      '<div class="gestor-campo-ayuda">Por si la agencia por la que sale hoy no sirve en el mismo plazo que la habitual. No cambia el plazo normal de la tienda, solo el de este envío puntual.</div>' +
+    '</div>' +
+    // "Tienda puntual": una tienda que ese día no sale por ninguna
+    // agrupación y se añade solo para esa fecha. Mismo listado que "Añadir
+    // tienda" de un conteo especial (Rutas y tiendas).
+    '<div class="gestor-campo gestor-puntual" id="gestor-puntual-campo" style="display:none;">' +
+      '<div class="gestor-aviso" id="gestor-puntual-aviso" style="display:none;"></div>' +
+      '<div id="gestor-puntual-cuerpo">' +
+        '<label for="gestor-puntual-agrupacion">Agrupación por la que sale</label>' +
+        '<select id="gestor-puntual-agrupacion"></select>' +
+        '<div id="gestor-puntual-resto" style="display:none;">' +
+          '<label for="gestor-puntual-buscar" class="gestor-puntual-sublabel">Tiendas</label>' +
+          '<input type="text" id="gestor-puntual-buscar" placeholder="Buscar por número o nombre…" autocomplete="off">' +
+          '<div class="modal-plantilla-marcar">' +
+            '<button type="button" class="modal-link-btn" id="gestor-puntual-marcar-todas">Marcar todas</button>' +
+            '<button type="button" class="modal-link-btn" id="gestor-puntual-desmarcar-todas">Desmarcar todas</button>' +
+            '<button type="button" class="modal-link-btn modal-plantilla-ver-todas" id="gestor-puntual-ver-todas">Ver todas las tiendas</button>' +
+          '</div>' +
+          '<div class="modal-plantilla-lista-tiendas gestor-puntual-lista" id="gestor-puntual-lista"></div>' +
+          '<div class="gestor-campo-ayuda" id="gestor-puntual-ayuda-lista"></div>' +
+          '<label class="gestor-puntual-sublabel">Límite de palets</label>' +
+          '<div class="plantilla-caja-limite" id="gestor-puntual-lim-general"><span class="modal-campo-ayuda" style="margin:0">Elige primero la tienda.</span></div>' +
+          '<button type="button" class="modal-link-btn" id="gestor-puntual-lim-toggle" style="margin-top:6px;font-size:12.5px;">Poner un límite distinto solo para este día…</button>' +
+          '<input type="text" id="gestor-puntual-lim" inputmode="numeric" placeholder="Límite solo para este día" style="display:none;margin-top:6px;">' +
+          '<div class="plantilla-anadir-colocar gestor-puntual-colocar">' +
+            '<div class="modal-campo">' +
+              '<label for="gestor-puntual-pos">Posición en la agrupación</label>' +
+              '<select id="gestor-puntual-pos"></select>' +
+            '</div>' +
+            '<div class="modal-campo">' +
+              '<label for="gestor-puntual-grupo">Grupo de palets</label>' +
+              '<select id="gestor-puntual-grupo"></select>' +
+            '</div>' +
+          '</div>' +
+          // Grupo de palets nuevo solo para este día.
+          '<div class="plantilla-anadir-colocar gestor-puntual-grupo-nuevo" id="gestor-puntual-grupo-nuevo" style="display:none;">' +
+            '<div class="modal-campo">' +
+              '<label for="gestor-puntual-gn-texto">Nombre del grupo nuevo (opcional)</label>' +
+              '<input type="text" id="gestor-puntual-gn-texto" placeholder="Ej. 8P MAX. - CARGA EN GAITE" autocomplete="off">' +
+            '</div>' +
+            '<div class="modal-campo">' +
+              '<label for="gestor-puntual-gn-limite">Límite de palets del grupo</label>' +
+              '<input type="text" id="gestor-puntual-gn-limite" inputmode="numeric" placeholder="Ej. 8" autocomplete="off">' +
+            '</div>' +
+          '</div>' +
+          '<div class="gestor-campo-ayuda">Solo para este día: la plantilla de Rutas y tiendas no cambia. La tienda sale con las casillas 60, PTA y CARTAMA abiertas y sus palets cuentan para el límite del grupo.</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    // "Agrupación puntual": una agrupación que ese día no sale se añade
+    // solo para esa fecha (copiada de la misma agrupación en otro día),
+    // con las tiendas que se elijan.
+    '<div class="gestor-campo gestor-puntual gestor-agrp" id="gestor-agrp-campo" style="display:none;">' +
+      '<div class="gestor-aviso" id="gestor-agrp-aviso" style="display:none;"></div>' +
+      '<div id="gestor-agrp-cuerpo">' +
+        '<label for="gestor-agrp-agrupacion">Agrupación que se añade ese día</label>' +
+        '<select id="gestor-agrp-agrupacion"></select>' +
+        '<div class="gestor-campo-ayuda" id="gestor-agrp-ayuda-agr"></div>' +
+        '<div id="gestor-agrp-resto" style="display:none;">' +
+          '<label for="gestor-agrp-buscar" class="gestor-puntual-sublabel">Tiendas</label>' +
+          '<input type="text" id="gestor-agrp-buscar" placeholder="Buscar por número o nombre…" autocomplete="off">' +
+          '<div class="modal-plantilla-marcar">' +
+            '<button type="button" class="modal-link-btn" id="gestor-agrp-marcar-todas">Marcar todas</button>' +
+            '<button type="button" class="modal-link-btn" id="gestor-agrp-desmarcar-todas">Desmarcar todas</button>' +
+            '<button type="button" class="modal-link-btn modal-plantilla-ver-todas" id="gestor-agrp-ver-todas">Ver todas las tiendas</button>' +
+          '</div>' +
+          '<div class="modal-plantilla-lista-tiendas gestor-puntual-lista" id="gestor-agrp-lista"></div>' +
+          '<div class="gestor-campo-ayuda" id="gestor-agrp-ayuda-lista"></div>' +
+          '<div class="gestor-agrp-conflictos" id="gestor-agrp-conflictos" style="display:none;"></div>' +
+          '<label for="gestor-agrp-pos" class="gestor-puntual-sublabel">Posición en el conteo</label>' +
+          '<select id="gestor-agrp-pos"></select>' +
+          '<label for="gestor-agrp-grupo" class="gestor-puntual-sublabel">Grupo de palets de las tiendas</label>' +
+          '<select id="gestor-agrp-grupo"></select>' +
+          '<div class="plantilla-anadir-colocar gestor-puntual-grupo-nuevo" id="gestor-agrp-grupo-nuevo" style="display:none;">' +
+            '<div class="modal-campo">' +
+              '<label for="gestor-agrp-gn-texto">Nombre del grupo nuevo (opcional)</label>' +
+              '<input type="text" id="gestor-agrp-gn-texto" placeholder="Ej. 1 CAMIÓN 8 PALETS" autocomplete="off">' +
+            '</div>' +
+            '<div class="modal-campo">' +
+              '<label for="gestor-agrp-gn-limite">Límite de palets del grupo</label>' +
+              '<input type="text" id="gestor-agrp-gn-limite" inputmode="numeric" placeholder="Ej. 8" autocomplete="off">' +
+            '</div>' +
+          '</div>' +
+          '<div class="gestor-campo-ayuda">Solo para este día: la plantilla de Rutas y tiendas no cambia. Se copian de la agrupación su agencia, notas de carga y grupos de palets, y el límite de cada tienda.</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    // "Grupos de palets": los grupos de palets de una agrupación cambiados
+    // solo para esa fecha (misma ventana que en Rutas y tiendas), sin tocar
+    // la plantilla. Incluye las tiendas puntuales y los cambios puntuales.
+    '<div class="gestor-campo gestor-gp" id="gestor-gp-campo" style="display:none;">' +
+      '<label for="gestor-gp-agrupacion">Agrupación</label>' +
+      '<select id="gestor-gp-agrupacion"></select>' +
+      '<div class="gestor-aviso" id="gestor-gp-aviso" style="display:none;margin-top:10px;"></div>' +
+      '<div id="gestor-gp-editor"></div>' +
     '</div>' +
     '<div class="gestor-campo" id="gestor-aviso-error-campo">' +
       '<div class="gestor-aviso-error" id="gestor-aviso-error">' +
@@ -147,18 +269,13 @@ function crearFormularioGestorObs_() {
           '<button type="button" class="gestor-tipo-pill gestor-origen-pill" data-campo="cart">CARTAMA</button>' +
         '</div>' +
         '<div class="gestor-campo-ayuda" id="gestor-doble-ayuda-origen"></div>' +
-        '<div class="gestor-doble-resumen" id="gestor-doble-resumen"></div>' +
+        // Casillas especiales (PESO, C.EXPRESS, VIERNES, DOMINGO, SOBRESTOCK)
+        // de la agrupación de siempre: quién las pone ese día.
+        '<div class="gestor-extras" id="gestor-extras" style="display:none;"></div>' +
+        '<div class="gestor-doble-resumen" id="gestor-doble-resumen" style="display:none;"></div>' +
+
         '<div class="gestor-campo-ayuda" id="gestor-doble-ayuda"></div>' +
       '</div>' +
-    '</div>' +
-    '<div class="gestor-campo" id="gestor-transito-campo" style="display:none;">' +
-      '<label>Plazo de entrega para este cambio</label>' +
-      '<div class="gestor-tipo-pills">' +
-        '<button type="button" class="gestor-tipo-pill gestor-transito-pill activa" data-opcion="actual">Mantener el plazo actual de la tienda</button>' +
-        '<button type="button" class="gestor-tipo-pill gestor-transito-pill" data-opcion="nuevo">Usar un plazo distinto solo para este cambio</button>' +
-      '</div>' +
-      '<select id="gestor-transito-select" style="display:none;margin-top:8px;"></select>' +
-      '<div class="gestor-campo-ayuda">Por si la agencia por la que sale hoy no sirve en el mismo plazo que la habitual. No cambia el plazo normal de la tienda, solo el de este envío puntual.</div>' +
     '</div>' +
     '</div>' +
     '<div class="gestor-loading-overlay" id="gestor-loading-overlay">' +
@@ -177,6 +294,9 @@ function crearFormularioGestorObs_() {
     GESTOR_OBS.fecha = e.target.value;
     GESTOR_OBS.datosDia = null;
     GESTOR_OBS.seleccion = GESTOR_OBS.tipo === 'cierre' ? [] : (GESTOR_OBS.tipo === 'cambio' ? nuevaSeleccionCambioGestorObs_() : null);
+    GESTOR_OBS.puntual = nuevoEstadoPuntualGestorObs_();
+    GESTOR_OBS.agrp = nuevoEstadoAgrpGestorObs_();
+    GESTOR_OBS.gp = nuevoEstadoGpGestorObs_();
     document.getElementById('gestor-busqueda').value = '';
     const btnLimpiar = document.getElementById('gestor-busqueda-clear');
     if (btnLimpiar) btnLimpiar.classList.remove('visible');
@@ -203,12 +323,22 @@ function crearFormularioGestorObs_() {
   wrap.querySelectorAll('.gestor-tipo-pill[data-tipo]').forEach(function (btn) {
     btn.onclick = function () {
       if (btn.disabled) return;
+      // Conteo especial: estos tipos se hacen directamente en Rutas y
+      // tiendas del conteo especial; se avisa encima y no se cambia de tipo.
+      if (btn.classList.contains('bloq-especial')) {
+        mostrarAvisoEspecialGestorObs_(btn.getAttribute('data-tipo'));
+        return;
+      }
       wrap.querySelectorAll('.gestor-tipo-pill[data-tipo]').forEach(function (b) { b.classList.remove('activa'); });
       btn.classList.add('activa');
       GESTOR_OBS.tipo = btn.getAttribute('data-tipo');
       GESTOR_OBS.seleccion = GESTOR_OBS.tipo === 'cierre'
         ? []
         : (GESTOR_OBS.tipo === 'cambio' ? nuevaSeleccionCambioGestorObs_() : null);
+      GESTOR_OBS.puntual = nuevoEstadoPuntualGestorObs_();
+      GESTOR_OBS.agrp = nuevoEstadoAgrpGestorObs_();
+      GESTOR_OBS.gp = nuevoEstadoGpGestorObs_(GESTOR_OBS.gpEditar);
+      GESTOR_OBS.gpEditar = null;
       document.getElementById('gestor-busqueda').value = '';
       const btnLimpiar = document.getElementById('gestor-busqueda-clear');
       if (btnLimpiar) btnLimpiar.classList.remove('visible');
@@ -291,6 +421,17 @@ function crearFormularioGestorObs_() {
     };
   });
 
+  // Casillas especiales: «En <destino>» / «En <de siempre>» / «Bloqueado ese día».
+  wrap.querySelector('#gestor-extras').addEventListener('click', function (e) {
+    const btn = e.target.closest('.gestor-extra-pill');
+    if (!btn) return;
+    const sel = GESTOR_OBS.seleccion || nuevaSeleccionCambioGestorObs_();
+    sel.extras = sel.extras || {};
+    sel.extras[btn.getAttribute('data-extra')] = btn.getAttribute('data-valor');
+    GESTOR_OBS.seleccion = sel;
+    actualizarSeccionModoGestorObs_();
+  });
+
   wrap.querySelector('#gestor-destino-select').addEventListener('change', function (e) {
     const sel = GESTOR_OBS.seleccion || nuevaSeleccionCambioGestorObs_();
     sel.destino = e.target.value || null;
@@ -327,6 +468,10 @@ function crearFormularioGestorObs_() {
     inputBusqueda.focus();
   });
 
+  conectarControlesPuntualGestorObs_(wrap);
+  conectarControlesAgrpGestorObs_(wrap);
+  conectarControlesGpGestorObs_(wrap);
+
   return wrap;
 }
 
@@ -351,6 +496,24 @@ function actualizarFormularioSegunTipo_() {
   if (form) form.classList.toggle('gestor-form-cambio', esCambio);
   const vacioDer = document.getElementById('gestor-der-vacio');
   if (vacioDer) vacioDer.style.display = 'none';
+  // "Tienda puntual": modal ancho (la lista de tiendas va en columnas),
+  // pero en una sola columna.
+  const esPuntual = GESTOR_OBS.tipo === 'puntual';
+  if (caja && esPuntual) caja.classList.add('gestor-ancho');
+  if (form) form.classList.toggle('gestor-form-puntual', esPuntual);
+  const campoPuntual = document.getElementById('gestor-puntual-campo');
+  if (campoPuntual) campoPuntual.style.display = esPuntual ? '' : 'none';
+  // "Agrupación puntual": igual que "Tienda puntual" (modal ancho, lista en columnas).
+  const esAgrp = GESTOR_OBS.tipo === 'agrpuntual';
+  if (caja && esAgrp) caja.classList.add('gestor-ancho');
+  const campoAgrp = document.getElementById('gestor-agrp-campo');
+  if (campoAgrp) campoAgrp.style.display = esAgrp ? '' : 'none';
+  // "Grupos de palets": modal más ancho (dos columnas: grupos y tiendas sin grupo).
+  const esGp = GESTOR_OBS.tipo === 'grupos';
+  if (caja && esGp) caja.classList.add('gestor-ancho');
+  if (caja) caja.classList.toggle('gestor-gp-ancho', esGp);
+  const campoGp = document.getElementById('gestor-gp-campo');
+  if (campoGp) campoGp.style.display = esGp ? '' : 'none';
 
   if (!GESTOR_OBS.tipo) {
     // Aún no se ha elegido tipo: solo se ven Fecha y Tipo.
@@ -369,6 +532,21 @@ function actualizarFormularioSegunTipo_() {
     inputBusqueda.placeholder = 'Busca una agrupación…';
     textoLabel.textContent = 'Nota';
     textoArea.placeholder = 'Escribe la nota para esta agrupación…';
+  } else if (GESTOR_OBS.tipo === 'puntual') {
+    campoBusqueda.style.display = 'none';
+    ayuda.style.display = 'none';
+    if (campoTexto) campoTexto.style.display = 'none';
+    pintarPuntualGestorObs_();
+  } else if (GESTOR_OBS.tipo === 'agrpuntual') {
+    campoBusqueda.style.display = 'none';
+    ayuda.style.display = 'none';
+    if (campoTexto) campoTexto.style.display = 'none';
+    pintarAgrpGestorObs_();
+  } else if (GESTOR_OBS.tipo === 'grupos') {
+    campoBusqueda.style.display = 'none';
+    ayuda.style.display = 'none';
+    if (campoTexto) campoTexto.style.display = 'none';
+    pintarGpGestorObs_();
   } else if (GESTOR_OBS.tipo === 'cambio') {
     campoBusqueda.style.display = 'block';
     ayuda.style.display = 'block';
@@ -376,6 +554,12 @@ function actualizarFormularioSegunTipo_() {
     inputBusqueda.placeholder = 'Busca y añade una o varias tiendas…';
     ayuda.textContent = 'Puedes marcar varias tiendas: todas saldrán ese día por la misma agrupación destino.';
     if (campoTexto) campoTexto.style.display = 'none';
+    const wrapBusq = inputBusqueda.closest('.gestor-busqueda-wrap');
+    if (wrapBusq) wrapBusq.style.display = GESTOR_OBS.cambioEditar ? 'none' : '';
+    if (GESTOR_OBS.cambioEditar) {
+      label.textContent = 'Tienda';
+      ayuda.textContent = 'Cambia la agrupación por la que sale, si sale solo por ella o por las dos, las naves o el plazo. Para cambiar de tienda, quita este cambio y crea otro.';
+    }
   } else {
     campoBusqueda.style.display = 'block';
     ayuda.style.display = 'block';
@@ -417,7 +601,9 @@ function actualizarSeccionDestinoGestorObs_() {
     .map(function (s) { return s.nombre; })
     .filter(function (n) { return excluidas.indexOf(n) === -1; })
     .sort(function (a, b) { return a.localeCompare(b, 'es'); });
-  if (sel.destino && opciones.indexOf(sel.destino) === -1) sel.destino = null;
+  // Solo con los datos del día ya cargados (al modificar un cambio el
+  // destino viene puesto antes de que lleguen).
+  if (GESTOR_OBS.datosDia && sel.destino && opciones.indexOf(sel.destino) === -1) sel.destino = null;
   selectEl.innerHTML = '<option value="">' + (opciones.length ? 'Elige la agrupación por la que salen…' : 'No hay otras agrupaciones ese día') + '</option>' +
     opciones.map(function (n) {
       return '<option value="' + escapeAttr(n) + '"' + (n === sel.destino ? ' selected' : '') + '>' + escapeHtml(n) + '</option>';
@@ -471,12 +657,114 @@ function actualizarSeccionTransitoGestorObs_() {
  *  la agrupación destino) o 'doble' (sale por las dos); campos: columnas
  *  de nave (c60/pta/cart) que rellena la agrupación destino si es doble;
  *  compartidos: de esas, las que TAMBIÉN rellena la agrupación de siempre
- *  (la misma nave sale por las dos, cada una con su número). */
+ *  (la misma nave sale por las dos, cada una con su número); extras:
+ *  quién pone cada casilla especial ('destino' | 'origen' | 'bloqueado'). */
 function nuevaSeleccionCambioGestorObs_() {
-  return { origenes: [], destino: null, transitoOverride: null, modo: 'mover', campos: [], compartidos: [] };
+  return { origenes: [], destino: null, transitoOverride: null, modo: 'mover', campos: [], compartidos: [], extras: {} };
 }
 
 const ETIQUETAS_CAMPOS_DOBLE_ = { c60: '60', pta: 'PTA', cart: 'CARTAMA' };
+
+/** Casillas especiales que se pueden repartir en una doble salida, en el
+ *  orden del conteo. "nave": las de sobrestock siguen a su nave. */
+const EXTRAS_DOBLE_ = [
+  { clave: 'viernes', etiqueta: 'VIERNES', corta: 'VIERNES', flag: 'tieneViernes' },
+  { clave: 'domingo', etiqueta: 'DOMINGO', corta: 'DOMINGO', flag: 'tieneCasillaDomingo' },
+  { clave: 'peso', etiqueta: 'PESO', corta: 'PESO', flag: 'tienePeso' },
+  { clave: 'cexpress', etiqueta: 'C.EXPRESS', corta: 'C.EXPRESS', flag: 'tieneCExpress' },
+  { clave: 'sobrestock_60', etiqueta: 'SOBRESTOCK 60', corta: 'SOBR. 60', flag: 'tieneSobrestock', nave: 'c60' },
+  { clave: 'sobrestock_pta', etiqueta: 'SOBRESTOCK PTA', corta: 'SOBR. PTA', flag: 'tieneSobrestock', nave: 'pta' },
+  { clave: 'sobrestock_cart', etiqueta: 'SOBRESTOCK CART.', corta: 'SOBR. CART.', flag: 'tieneSobrestock', nave: 'cart' }
+];
+
+/** Casillas especiales de la(s) agrupación(es) de siempre de las tiendas
+ *  marcadas, con quién las pone: 'destino' | 'origen' | 'bloqueado'.
+ *  fija = true si no se elige (sobrestock de una nave que sale solo por
+ *  una de las dos: va con su nave). Mismo criterio que el servidor
+ *  (guardar_excepcion_tienda). */
+function extrasDobleGestorObs_(sel) {
+  const origenes = agrupacionesOrigenGestorObs_(sel);
+  const secciones = ((GESTOR_OBS.datosDia && GESTOR_OBS.datosDia.secciones) || [])
+    .filter(function (s) { return origenes.indexOf(s.nombre) !== -1; });
+  const campos = sel.campos || [];
+  const compartidos = sel.compartidos || [];
+  const elegidos = sel.extras || {};
+  return EXTRAS_DOBLE_.filter(function (x) {
+    return secciones.some(function (s) { return !!s[x.flag]; });
+  }).map(function (x) {
+    let valor = elegidos[x.clave] || 'origen';
+    let fija = false;
+    if (x.nave) {
+      if (campos.indexOf(x.nave) === -1) { valor = 'origen'; fija = true; }
+      else if (compartidos.indexOf(x.nave) === -1) { valor = 'destino'; fija = true; }
+    }
+    return { clave: x.clave, etiqueta: x.etiqueta, corta: x.corta, nave: x.nave, valor: valor, fija: fija };
+  });
+}
+
+/** Lo que se manda al servidor como p_campos_extra: solo las que no se
+ *  quedan en la de siempre ({ sobrestock_60: 'destino', peso: 'bloqueado' }). */
+function extrasPayloadGestorObs_(sel) {
+  const out = {};
+  extrasDobleGestorObs_(sel).forEach(function (x) {
+    if (x.valor === 'destino' || x.valor === 'bloqueado') out[x.clave] = x.valor;
+  });
+  return out;
+}
+
+/** Nombre corto de una agencia para los botones («En SEYLOTRANS»): la
+ *  primera palabra, salvo que las dos agrupaciones empiecen igual. */
+function nombreBotonExtraGestorObs_(nombre, otro) {
+  const a = String(nombre || '').split(' ')[0];
+  const b = String(otro || '').split(' ')[0];
+  return a && a !== b ? a : nombre;
+}
+
+/** Pinta el bloque de casillas especiales (una línea por casilla) y
+ *  devuelve la lista de extrasDobleGestorObs_ para el resumen. Las de
+ *  sobrestock que no se eligen (van con su nave) salen juntas en una sola
+ *  línea para no ocupar sitio. */
+function pintarExtrasDobleGestorObs_(sel, destinoCorto, origenCorto) {
+  const cont = document.getElementById('gestor-extras');
+  const lista = extrasDobleGestorObs_(sel);
+  if (!cont) return lista;
+  if (!lista.length || !(sel.campos && sel.campos.length)) {
+    cont.style.display = 'none';
+    cont.innerHTML = '';
+    return lista;
+  }
+  const bDest = nombreBotonExtraGestorObs_(destinoCorto, origenCorto);
+  const bOrig = nombreBotonExtraGestorObs_(origenCorto, destinoCorto);
+  const elegibles = lista.filter(function (x) { return !x.fija; });
+  const fijas = lista.filter(function (x) { return x.fija; });
+  const grupoFijas = function (valor, nombre) {
+    const l = fijas.filter(function (x) { return x.valor === valor; });
+    if (!l.length) return '';
+    return escapeHtml(l.map(function (x) { return x.corta.replace('SOBR. ', ''); }).join(', ')) + ' → <b>' + escapeHtml(nombre) + '</b>';
+  };
+  const partesFijas = [grupoFijas('destino', destinoCorto), grupoFijas('origen', origenCorto)].filter(Boolean);
+  cont.style.display = '';
+  cont.innerHTML =
+    '<label class="gestor-extras-titulo">Casillas especiales de ' + escapeHtml(origenCorto) + '</label>' +
+    (partesFijas.length
+      ? '<div class="gestor-extras-fijas" title="El sobrestock de cada nave va con la agrupación por la que sale esa nave">' +
+          '<span>SOBRESTOCK</span> ' + partesFijas.join(' · ') + '</div>'
+      : '') +
+    elegibles.map(function (x) {
+      const pill = function (valor, texto) {
+        return '<button type="button" class="gestor-tipo-pill gestor-extra-pill' + (valor === 'bloqueado' ? ' bloq' : '') +
+          (x.valor === valor ? ' activa' : '') + '" data-extra="' + x.clave + '" data-valor="' + valor + '" title="' +
+          escapeAttr(valor === 'destino' ? 'La pone ' + destinoCorto : valor === 'origen' ? 'La pone ' + origenCorto : 'Ese día no se puede meter nada en esta casilla') +
+          '">' + escapeHtml(texto) + '</button>';
+      };
+      return '<div class="gestor-extra-fila">' +
+        '<div class="gestor-extra-nombre" title="' + escapeAttr(x.etiqueta) + '">' + escapeHtml(x.corta) +
+          (x.nave ? '<small>nave en las dos</small>' : '') + '</div>' +
+        pill('destino', 'En ' + bDest) + pill('origen', 'En ' + bOrig) + pill('bloqueado', 'Bloqueado') +
+      '</div>';
+    }).join('');
+  return lista;
+}
 
 /** Paso "¿Por dónde sale ese día?" de "Cambio puntual": visible una vez
  *  elegidas tienda y agrupación destino. Si es doble salida, enseña las
@@ -485,6 +773,9 @@ const ETIQUETAS_CAMPOS_DOBLE_ = { c60: '60', pta: 'PTA', cart: 'CARTAMA' };
 function actualizarSeccionModoGestorObs_() {
   const campo = document.getElementById('gestor-modo-campo');
   if (!campo) return;
+  // El resumen solo se ve en doble salida (más abajo se vuelve a enseñar).
+  const resumenDoble = document.getElementById('gestor-doble-resumen');
+  if (resumenDoble) resumenDoble.style.display = 'none';
   const sel = GESTOR_OBS.seleccion || {};
   const listo = GESTOR_OBS.tipo === 'cambio' && sel.origenes && sel.origenes.length && sel.destino;
   const vacio = document.getElementById('gestor-der-vacio');
@@ -532,7 +823,7 @@ function actualizarSeccionModoGestorObs_() {
   const ayudaOrigen = document.getElementById('gestor-doble-ayuda-origen');
   if (ayudaOrigen) {
     ayudaOrigen.textContent = campos.length
-      ? 'Marca aquí también una nave de ' + destinoCorto + ' si sale por las dos agencias (cada una pone sus palets).'
+      ? 'Márcala también aquí si esa nave sale por las dos agencias (cada una pone sus palets).'
       : '';
   }
 
@@ -542,6 +833,17 @@ function actualizarSeccionModoGestorObs_() {
   const enDestino = ['c60', 'pta', 'cart'].filter(function (c) { return campos.indexOf(c) !== -1; }).map(etiqueta);
   const enOrigen = ['c60', 'pta', 'cart']
     .filter(function (c) { return campos.indexOf(c) === -1 || compartidos.indexOf(c) !== -1; }).map(etiqueta);
+
+  // Casillas especiales de la agrupación de siempre.
+  const extras = pintarExtrasDobleGestorObs_(sel, destinoCorto, origenCorto);
+  // Con las casillas especiales a la vista, la ayuda de la fila de naves se
+  // quita para que la ventana quepa sin scroll (los botones llevan su título).
+  if (ayudaOrigen && extras.length) ayudaOrigen.textContent = '';
+  const exDestino = extras.filter(function (x) { return x.valor === 'destino'; }).map(function (x) { return x.corta; });
+  const exOrigen = extras.filter(function (x) { return x.valor === 'origen'; }).map(function (x) { return x.corta; });
+  const exBloq = extras.filter(function (x) { return x.valor === 'bloqueado'; }).map(function (x) { return x.corta; });
+  const masExtras = function (l) { return l.length ? ' · ' + l.join(', ') : ''; };
+
   const resumen = document.getElementById('gestor-doble-resumen');
   if (resumen) {
     resumen.style.display = enDestino.length ? '' : 'none';
@@ -549,10 +851,11 @@ function actualizarSeccionModoGestorObs_() {
       ? (sel.origenes.length > 1
           ? '<div class="gestor-doble-resumen-nota" style="margin:0 0 4px;">' + escapeHtml(quien) + ', todas igual:</div>'
           : '') +
-        '<div><b>' + escapeHtml(destinoCorto) + ':</b> ' + escapeHtml(enDestino.join(', ')) + '</div>' +
-        '<div><b>' + escapeHtml(origenCorto) + ':</b> ' + escapeHtml(enOrigen.length ? enOrigen.join(', ') : 'ninguna nave') + '</div>' +
-        '<div class="gestor-doble-resumen-nota">PDTE, peso y el resto se quedan en ' + escapeHtml(origenCorto) + '.' +
-        (compartidos.length ? ' En las naves "en las dos", cada agencia pone su número y el total de la tienda es la suma.' : '') +
+        '<div><b>' + escapeHtml(destinoCorto) + ':</b> ' + escapeHtml(enDestino.join(', ') + masExtras(exDestino)) + '</div>' +
+        '<div><b>' + escapeHtml(origenCorto) + ':</b> ' + escapeHtml((enOrigen.length ? enOrigen.join(', ') : 'ninguna nave') + masExtras(exOrigen)) + '</div>' +
+        (exBloq.length ? '<div class="gestor-doble-resumen-bloq"><b>Bloqueado ese día:</b> ' + escapeHtml(exBloq.join(', ')) + '</div>' : '') +
+        '<div class="gestor-doble-resumen-nota">' + (extras.length ? 'PDTE se queda' : 'PDTE, peso y el resto se quedan') + ' en ' + escapeHtml(origenCorto) + '.' +
+        (compartidos.length ? ' En las naves «en las dos» cada agencia pone su número y la tienda suma los dos.' : '') +
         '</div>'
       : '';
   }
@@ -573,6 +876,21 @@ function actualizarSeccionModoGestorObs_() {
 function formularioGestorObsCompleto_() {
   if (!GESTOR_OBS.fecha || !GESTOR_OBS.tipo || !GESTOR_OBS.datosDia) return false;
   const sel = GESTOR_OBS.seleccion;
+  if (GESTOR_OBS.tipo === 'puntual') {
+    const p = GESTOR_OBS.puntual || {};
+    if (GESTOR_OBS.datosDia.diaEspecial || !p.agrupacion || !(p.seleccionadas && p.seleccionadas.length)) return false;
+    if (p.limPropio) {
+      const v = ((document.getElementById('gestor-puntual-lim') || {}).value || '').trim().replace(',', '.');
+      if (v === '' || isNaN(Number(v)) || Number(v) < 0) return false;
+    }
+    if (((document.getElementById('gestor-puntual-grupo') || {}).value || '') === '__nuevo__') {
+      const l = ((document.getElementById('gestor-puntual-gn-limite') || {}).value || '').trim();
+      if (!/^\d+$/.test(l) || Number(l) < 1) return false;
+    }
+    return true;
+  }
+  if (GESTOR_OBS.tipo === 'agrpuntual') return agrpCompletoGestorObs_();
+  if (GESTOR_OBS.tipo === 'grupos') return gpCompletoGestorObs_();
   if (GESTOR_OBS.tipo === 'cambio') {
     if (!sel || !(sel.origenes && sel.origenes.length) || !sel.destino) return false;
     if (sel.modo === 'doble' && !(sel.campos && sel.campos.length)) return false;
@@ -589,14 +907,31 @@ function formularioGestorObsCompleto_() {
 /** Actualiza el botón "Guardar": texto (cuántos bloqueos/cambios se van a
  *  crear, si es más de uno) y encendido/apagado según el formulario. */
 function actualizarBotonGuardarGestor_() {
+  // Solo si la ventana abierta es la de este gestor.
+  if (!document.querySelector('#modal-custom .gestor-form')) return;
   const btn = document.getElementById('modal-confirm-btn');
   if (!btn || GESTOR_OBS.guardando) return;
   btn.disabled = !formularioGestorObsCompleto_();
   btn.title = btn.disabled ? 'Rellena todos los campos para poder guardar' : '';
   const sel = GESTOR_OBS.seleccion;
+  if (GESTOR_OBS.tipo === 'puntual') {
+    const np = GESTOR_OBS.puntual && GESTOR_OBS.puntual.seleccionadas ? GESTOR_OBS.puntual.seleccionadas.length : 0;
+    btn.textContent = np > 1 ? 'Guardar ' + np + ' tiendas' : 'Guardar';
+    return;
+  }
+  if (GESTOR_OBS.tipo === 'grupos') {
+    btn.textContent = (GESTOR_OBS.gp && GESTOR_OBS.gp.datos && GESTOR_OBS.gp.datos.puntual) ? 'Guardar cambios' : 'Guardar';
+    return;
+  }
+  if (GESTOR_OBS.tipo === 'agrpuntual') {
+    const na = GESTOR_OBS.agrp && GESTOR_OBS.agrp.seleccionadas ? GESTOR_OBS.agrp.seleccionadas.length : 0;
+    if (GESTOR_OBS.agrp && GESTOR_OBS.agrp.editando) { btn.textContent = 'Guardar cambios'; return; }
+    btn.textContent = na ? 'Añadir agrupación (' + na + (na === 1 ? ' tienda)' : ' tiendas)') : 'Añadir agrupación';
+    return;
+  }
   if (GESTOR_OBS.tipo === 'cambio') {
     const nc = sel && sel.origenes ? sel.origenes.length : 0;
-    btn.textContent = nc > 1 ? 'Guardar ' + nc + ' cambios' : 'Guardar';
+    btn.textContent = GESTOR_OBS.cambioEditar ? 'Guardar cambios' : (nc > 1 ? 'Guardar ' + nc + ' cambios' : 'Guardar');
     return;
   }
   const n = GESTOR_OBS.tipo === 'cierre' && sel ? sel.length : 0;
@@ -633,7 +968,7 @@ function actualizarSeleccionGestorObs_() {
       '<div class="gestor-seleccion-chips">' +
       seleccion.map(function (s, i) {
         return '<span class="gestor-seleccion-chip">' + escapeHtml(s.tienda + ' (' + s.agrupacion + ')') +
-          '<button type="button" data-quitar="' + i + '">×</button></span>';
+          (GESTOR_OBS.cambioEditar ? '' : '<button type="button" data-quitar="' + i + '">×</button>') + '</span>';
       }).join('') +
       '</div>';
     cont.querySelectorAll('button[data-quitar]').forEach(function (btn) {
@@ -713,9 +1048,10 @@ function cargarDatosDiaGestorObs_(fecha) {
     if (avisoError) avisoError.classList.add('visible');
   }
 
-  function aplicarDatos(data) {
+  function aplicarDatos(data, deLaPlantilla) {
     try {
       GESTOR_OBS.datosDia = data;
+      GESTOR_OBS.datosDiaDePlantilla = !!deLaPlantilla;
       if (overlay) overlay.classList.remove('visible');
 
       const sinDia = !data.dia || !(data.secciones && data.secciones.length);
@@ -724,7 +1060,30 @@ function cargarDatosDiaGestorObs_(fecha) {
       const aviso = document.getElementById('gestor-aviso-dia');
       if (pillAgr) pillAgr.disabled = sinDia;
       if (pillCierre) pillCierre.disabled = sinDia;
+      const pillPuntual = document.querySelector('.gestor-tipo-pill[data-tipo="puntual"]');
+      if (pillPuntual) pillPuntual.disabled = sinDia;
+      const pillAgrp = document.querySelector('.gestor-tipo-pill[data-tipo="agrpuntual"]');
+      if (pillAgrp) pillAgrp.disabled = sinDia;
+      const pillGp = document.querySelector('.gestor-tipo-pill[data-tipo="grupos"]');
+      if (pillGp) pillGp.disabled = sinDia;
       if (aviso) aviso.style.display = sinDia ? 'block' : 'none';
+
+      // Conteo especial: Bloquear conteo, Cambio puntual, Tienda puntual,
+      // Agrupación puntual y Grupos de palets se quedan en gris con candado;
+      // al pulsarlos sale el aviso de hacerlo en Rutas y tiendas. Si se está
+      // modificando algo ya guardado, no se bloquea.
+      const editando = !!(GESTOR_OBS.cambioEditar || GESTOR_OBS.agrpEditar || GESTOR_OBS.gpEditar);
+      const bloqEsp = !sinDia && !editando && esDiaEspecialGestorObs_();
+      document.querySelectorAll('.gestor-tipo-pill[data-tipo]').forEach(function (b) {
+        const t = b.getAttribute('data-tipo');
+        b.classList.toggle('bloq-especial', bloqEsp && TIPOS_BLOQ_ESPECIAL_GESTOR_.indexOf(t) !== -1);
+      });
+      if (bloqEsp && TIPOS_BLOQ_ESPECIAL_GESTOR_.indexOf(GESTOR_OBS.tipo) !== -1) {
+        GESTOR_OBS.tipo = 'general';
+        document.querySelectorAll('.gestor-tipo-pill[data-tipo]').forEach(function (b) {
+          b.classList.toggle('activa', b.getAttribute('data-tipo') === 'general');
+        });
+      }
 
       if (sinDia && GESTOR_OBS.tipo && GESTOR_OBS.tipo !== 'general') {
         GESTOR_OBS.tipo = 'general';
@@ -750,7 +1109,7 @@ function cargarDatosDiaGestorObs_(fecha) {
       .then(function (data) {
         clearTimeout(timeoutId);
         if (miId !== GESTOR_OBS.cargaId) return;
-        aplicarDatos(data);
+        aplicarDatos(data, true);
       })
       .catch(function (err) {
         clearTimeout(timeoutId);
@@ -1014,6 +1373,18 @@ function guardarDesdeGestorObs_() {
     guardarCambioPuntualDesdeGestor_();
     return;
   }
+  if (GESTOR_OBS.tipo === 'puntual') {
+    guardarTiendaPuntualDesdeGestor_();
+    return;
+  }
+  if (GESTOR_OBS.tipo === 'agrpuntual') {
+    guardarAgrpDesdeGestor_();
+    return;
+  }
+  if (GESTOR_OBS.tipo === 'grupos') {
+    guardarGpDesdeGestor_();
+    return;
+  }
 
   const texto = (document.getElementById('gestor-texto').value || '').trim();
   if (!texto) { document.getElementById('gestor-texto').focus(); return; }
@@ -1077,6 +1448,7 @@ function guardarDesdeGestorObs_() {
  *  sale, solo esa fecha, por la agrupación destino — o por las dos si es
  *  doble salida), llamando a guardarExcepcionTienda una vez por tienda. */
 function guardarCambioPuntualDesdeGestor_() {
+  if (GESTOR_OBS.cambioEditar) { guardarEdicionCambioPuntual_(); return; }
   const fecha = GESTOR_OBS.fecha;
   const dia = (GESTOR_OBS.datosDia && GESTOR_OBS.datosDia.dia) || '';
   const sel = GESTOR_OBS.seleccion || {};
@@ -1090,6 +1462,7 @@ function guardarCambioPuntualDesdeGestor_() {
     mostrarToast('Marca qué naves (60, PTA o CARTAMA) salen por ' + parsearNombreAgrupacion(sel.destino).titulo, true);
     return;
   }
+  const camposExtra = esDoble ? extrasPayloadGestorObs_(sel) : null;
 
   const btnGuardar = document.getElementById('modal-confirm-btn');
   GESTOR_OBS.guardando = true;
@@ -1111,7 +1484,8 @@ function guardarCambioPuntualDesdeGestor_() {
         transito: (sel.transitoOverride != null ? sel.transitoOverride : null),
         modo: esDoble ? 'doble' : 'mover',
         camposDestino: esDoble ? camposDestino : null,
-        camposCompartidos: esDoble ? camposCompartidos : null
+        camposCompartidos: esDoble ? camposCompartidos : null,
+        camposExtra: esDoble ? camposExtra : null
       }]).then(function () { guardadosOk++; });
     });
   });
@@ -1145,6 +1519,1481 @@ function guardarCambioPuntualDesdeGestor_() {
       }
       mostrarErrorServidor(err);
     });
+}
+
+/* ---------------- TIENDA PUNTUAL ----------------
+ * Tienda que ese día NO sale por ninguna agrupación y se añade solo para
+ * esa fecha a una agrupación (la plantilla no cambia). El listado es el
+ * mismo que "Añadir tienda" en un conteo especial: las tiendas de
+ * Configuración tiendas (GIDT) que ese día no están ya, por defecto solo
+ * las que alguna vez van en esa agrupación ("Ver todas las tiendas" para
+ * el resto). Si se marca una que ese día ya sale por OTRA agrupación, no
+ * se duplica: se guarda como cambio puntual de los de siempre. */
+
+function nuevoEstadoPuntualGestorObs_() {
+  return { agrupacion: null, seleccionadas: [], limites: {}, verTodas: false, limPropio: false, confirmado: false, filtro: '' };
+}
+
+function esDiaEspecialGestorObs_() {
+  const d = GESTOR_OBS.datosDia || {};
+  return !!d.diaEspecial || /^ESPECIAL/i.test(String(d.dia || ''));
+}
+
+/** Tipos de «Añadir observación» que no se pueden usar en un conteo
+ *  especial (se hacen directamente en Rutas y tiendas del conteo). */
+const TIPOS_BLOQ_ESPECIAL_GESTOR_ = ['cierre', 'cambio', 'puntual', 'agrpuntual', 'grupos'];
+
+/** Aviso encima de la ventana al pulsar un tipo bloqueado en conteo especial. */
+function mostrarAvisoEspecialGestorObs_(tipo) {
+  const nombres = {
+    cierre: 'Bloquear conteo', cambio: 'Cambio puntual', puntual: 'Tienda puntual',
+    agrpuntual: 'Agrupación puntual', grupos: 'Grupos de palets'
+  };
+  const comoHacerlo = {
+    cierre: 'Bloquea las casillas (60 / PTA / CART.) de la tienda directamente en su fila.',
+    cambio: 'Usa el botón de mover (flechas) de la tienda o, si tiene que salir por dos agrupaciones, el botón nuevo de doble salida (copiar).',
+    puntual: 'Usa «Añadir tienda» en la ruta por la que tiene que salir.',
+    agrpuntual: 'Añade la ruta directamente en el conteo especial.',
+    grupos: 'Usa «Grupos de palets» de la ruta: en un conteo especial solo afecta a ese día.'
+  };
+  const previo = document.getElementById('gestor-aviso-especial');
+  if (previo) previo.remove();
+  const capa = document.createElement('div');
+  capa.id = 'gestor-aviso-especial';
+  capa.className = 'gestor-aviso-especial';
+  capa.innerHTML =
+    '<div class="gestor-aviso-especial-caja" role="alertdialog" aria-modal="true">' +
+      '<div class="gestor-aviso-especial-icono">' +
+        '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>' +
+      '</div>' +
+      '<div class="gestor-aviso-especial-titulo">' + escapeHtml(nombres[tipo] || 'Esta opción') + ' no está disponible en un conteo especial</div>' +
+      '<p>Un conteo especial tiene su propia plantilla solo para ese día, así que los cambios se hacen directamente en <b>Diseño › Rutas y tiendas</b>, en el conteo especial de esa fecha.</p>' +
+      '<p class="gestor-aviso-especial-como">' + escapeHtml(comoHacerlo[tipo] || '') + '</p>' +
+      '<div class="gestor-aviso-especial-acciones"><button type="button" class="modal-confirm" id="gestor-aviso-especial-ok">Entendido</button></div>' +
+    '</div>';
+  document.body.appendChild(capa);
+  function cerrar() { capa.remove(); document.removeEventListener('keydown', alTeclado, true); }
+  function alTeclado(e) {
+    if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); cerrar(); }
+  }
+  document.addEventListener('keydown', alTeclado, true);
+  capa.addEventListener('click', function (e) { if (e.target === capa) cerrar(); });
+  const ok = document.getElementById('gestor-aviso-especial-ok');
+  ok.onclick = cerrar;
+  ok.focus();
+}
+
+/** Tiendas de Configuración tiendas (se piden una vez por apertura). */
+function cargarTiendasConfigPuntualGestorObs_() {
+  if (GESTOR_OBS.tiendasConfig || GESTOR_OBS.cargandoTiendasConfig) return;
+  GESTOR_OBS.cargandoTiendasConfig = true;
+  llamarApi_('getTiendasConfig', [])
+    .then(function (lista) {
+      GESTOR_OBS.cargandoTiendasConfig = false;
+      GESTOR_OBS.tiendasConfig = lista || [];
+      if (GESTOR_OBS.tipo === 'puntual') pintarPuntualGestorObs_();
+      if (GESTOR_OBS.tipo === 'agrpuntual') pintarAgrpGestorObs_();
+    })
+    .catch(function (err) {
+      GESTOR_OBS.cargandoTiendasConfig = false;
+      const lista = document.getElementById('gestor-puntual-lista');
+      if (lista) lista.innerHTML = '<div class="modal-plantilla-tienda-vacio">No se ha podido cargar el listado de tiendas.</div>';
+      mostrarErrorServidor(err);
+    });
+}
+
+/** Dónde está cada tienda ese día (según el conteo cargado): clave ->
+ *  { nombre, agrupacion, entra } (entra = ya entra en algún sitio por un
+ *  cambio puntual o es ya una tienda puntual). */
+function tiendasDelDiaPuntualGestorObs_() {
+  const mapa = {};
+  ((GESTOR_OBS.datosDia && GESTOR_OBS.datosDia.secciones) || []).forEach(function (s) {
+    (s.tiendas || []).forEach(function (t) {
+      const k = claveComparableTienda_(t.nombre);
+      const previo = mapa[k];
+      if (t.entraPorExcepcion) {
+        mapa[k] = { nombre: t.nombre, agrupacion: s.nombre, entra: true };
+      } else if (!previo) {
+        mapa[k] = { nombre: t.nombre, agrupacion: s.nombre, entra: false };
+      }
+    });
+  });
+  return mapa;
+}
+
+/** Candidatas para la agrupación elegida: { todas, deLaAgrupacion, enOtra }. */
+function candidatasPuntualGestorObs_() {
+  const p = GESTOR_OBS.puntual;
+  const enElDia = tiendasDelDiaPuntualGestorObs_();
+  const enOtra = {};
+  const todas = (GESTOR_OBS.tiendasConfig || [])
+    .filter(function (t) {
+      const info = enElDia[claveComparableTienda_(t.tienda)];
+      if (!info) return true;
+      // Ya sale por esta agrupación, o ya entra en algún sitio por un
+      // cambio puntual / tienda puntual: no se ofrece.
+      if (info.entra || info.agrupacion === p.agrupacion) return false;
+      enOtra[t.tienda] = info;
+      return true;
+    })
+    .sort(function (a, b) { return a.tienda.localeCompare(b.tienda); });
+  const claveRuta = claveAgrupacionJs_(p.agrupacion);
+  const deLaAgrupacion = todas.filter(function (t) {
+    return (t.agrupaciones || []).some(function (a) { return claveAgrupacionJs_(a) === claveRuta; });
+  });
+  return { todas: todas, deLaAgrupacion: deLaAgrupacion, enOtra: enOtra };
+}
+
+/** Pinta todo el bloque "Tienda puntual" según el estado actual. */
+function pintarPuntualGestorObs_() {
+  const campo = document.getElementById('gestor-puntual-campo');
+  if (!campo || GESTOR_OBS.tipo !== 'puntual') return;
+  const aviso = document.getElementById('gestor-puntual-aviso');
+  const cuerpo = document.getElementById('gestor-puntual-cuerpo');
+  const p = GESTOR_OBS.puntual = GESTOR_OBS.puntual || nuevoEstadoPuntualGestorObs_();
+
+  if (!GESTOR_OBS.fecha || !GESTOR_OBS.datosDia) {
+    aviso.textContent = GESTOR_OBS.fecha ? 'Cargando las agrupaciones de ese día…' : 'Elige primero la fecha.';
+    aviso.classList.toggle('cargando-linea', /^Cargando/.test(aviso.textContent));
+    aviso.style.display = '';
+    cuerpo.style.display = 'none';
+    return;
+  }
+  if (esDiaEspecialGestorObs_()) {
+    aviso.textContent = 'Ese día es un conteo especial: las tiendas se añaden desde Rutas y tiendas (botón «Añadir tienda» de cada ruta).';
+    aviso.classList.toggle('cargando-linea', /^Cargando/.test(aviso.textContent));
+    aviso.style.display = '';
+    cuerpo.style.display = 'none';
+    return;
+  }
+  aviso.style.display = 'none';
+  aviso.classList.remove('cargando-linea');
+  cuerpo.style.display = '';
+  cargarTiendasConfigPuntualGestorObs_();
+
+  // Agrupaciones de ese día a las que aún se puede añadir (no enviadas).
+  const selAgr = document.getElementById('gestor-puntual-agrupacion');
+  const secciones = (GESTOR_OBS.datosDia.secciones || []).filter(function (s) { return s.estado !== 'enviado'; });
+  if (p.agrupacion && !secciones.some(function (s) { return s.nombre === p.agrupacion; })) p.agrupacion = null;
+  selAgr.innerHTML = '<option value="">Elige la agrupación…</option>' +
+    secciones.map(function (s) {
+      return '<option value="' + escapeAttr(s.nombre) + '"' + (s.nombre === p.agrupacion ? ' selected' : '') + '>' + escapeHtml(s.nombre) + '</option>';
+    }).join('');
+
+  const resto = document.getElementById('gestor-puntual-resto');
+  if (!p.agrupacion) { resto.style.display = 'none'; actualizarBotonGuardarGestor_(); return; }
+  resto.style.display = '';
+
+  pintarListaPuntualGestorObs_();
+  pintarLimitePuntualGestorObs_();
+  pintarColocarPuntualGestorObs_();
+  actualizarBotonGuardarGestor_();
+}
+
+function pintarListaPuntualGestorObs_() {
+  const p = GESTOR_OBS.puntual;
+  const listaEl = document.getElementById('gestor-puntual-lista');
+  const ayudaEl = document.getElementById('gestor-puntual-ayuda-lista');
+  const btnVer = document.getElementById('gestor-puntual-ver-todas');
+  const btnMarcar = document.getElementById('gestor-puntual-marcar-todas');
+  if (!listaEl) return;
+  const titulo = parsearNombreAgrupacion(p.agrupacion).titulo;
+  btnVer.textContent = p.verTodas ? ('Ver solo las de ' + titulo) : 'Ver todas las tiendas';
+
+  if (!GESTOR_OBS.tiendasConfig) {
+    listaEl.innerHTML = '<div class="modal-plantilla-tienda-vacio cargando-linea"><span class="spinner-mini"></span> Cargando tiendas…</div>';
+    ayudaEl.textContent = '';
+    return;
+  }
+  const c = candidatasPuntualGestorObs_();
+  // Lo marcado que ya no es válido (p.ej. al cambiar de agrupación) se quita.
+  const validas = c.todas.map(function (t) { return t.tienda; });
+  p.seleccionadas = p.seleccionadas.filter(function (k) { return validas.indexOf(k) !== -1; });
+
+  const base = p.verTodas ? c.todas : c.deLaAgrupacion;
+  const f = String(p.filtro || '').trim().toLowerCase();
+  const items = f ? base.filter(function (t) { return t.tienda.toLowerCase().indexOf(f) !== -1; }) : base;
+  GESTOR_OBS.puntualVisibles = items;
+  GESTOR_OBS.puntualEnOtra = c.enOtra;
+  btnMarcar.textContent = f ? ('Marcar las ' + items.length + ' que se ven') : 'Marcar todas';
+
+  if (!items.length) {
+    listaEl.innerHTML = '<div class="modal-plantilla-tienda-vacio">' +
+      (f ? 'Ninguna tienda coincide.'
+         : (p.verTodas ? 'No queda ninguna tienda por añadir ese día.'
+                       : 'No queda ninguna tienda de esta agrupación por añadir. Pulsa «Ver todas las tiendas» para elegir otra.')) +
+      '</div>';
+  } else {
+    listaEl.innerHTML = items.map(function (t) {
+      const marcada = p.seleccionadas.indexOf(t.tienda) !== -1;
+      const otra = c.enOtra[t.tienda];
+      return '<button type="button" class="modal-plantilla-tienda-item' + (marcada ? ' activa' : '') + '" data-clave="' + escapeAttr(t.tienda) + '" data-limite="' + escapeAttr(t.limite != null ? t.limite : '') + '">' +
+        '<span class="modal-plantilla-tienda-check">' + (marcada ? '✓' : '') + '</span>' +
+        '<span>' + escapeHtml(t.tienda) + '</span>' +
+        (otra
+          ? '<span class="modal-plantilla-tienda-badge en-otra" title="Ese día ya sale por ' + escapeAttr(otra.agrupacion) + '. Si la marcas, será un cambio puntual solo para ese día.">en ' + escapeHtml(parsearNombreAgrupacion(otra.agrupacion).titulo) + '</span>'
+          : '') +
+      '</button>';
+    }).join('');
+    listaEl.querySelectorAll('[data-clave]').forEach(function (btn) {
+      btn.onclick = function () {
+        const clave = btn.getAttribute('data-clave');
+        p.limites[clave] = btn.getAttribute('data-limite') || '';
+        const i = p.seleccionadas.indexOf(clave);
+        if (i === -1) p.seleccionadas.push(clave); else p.seleccionadas.splice(i, 1);
+        p.confirmado = false;
+        btn.classList.toggle('activa', i === -1);
+        btn.querySelector('.modal-plantilla-tienda-check').textContent = i === -1 ? '✓' : '';
+        pintarLimitePuntualGestorObs_();
+        actualizarAyudaListaPuntualGestorObs_();
+        actualizarBotonGuardarGestor_();
+      };
+    });
+  }
+  actualizarAyudaListaPuntualGestorObs_();
+}
+
+function actualizarAyudaListaPuntualGestorObs_() {
+  const p = GESTOR_OBS.puntual;
+  const ayudaEl = document.getElementById('gestor-puntual-ayuda-lista');
+  if (!ayudaEl) return;
+  const n = p.seleccionadas.length;
+  const enOtra = GESTOR_OBS.puntualEnOtra || {};
+  const nCambio = p.seleccionadas.filter(function (k) { return !!enOtra[k]; }).length;
+  let txt = n ? (n === 1 ? '1 tienda marcada.' : n + ' tiendas marcadas.') : '';
+  if (nCambio) txt += ' ' + (nCambio === 1 ? '1 ya sale' : nCambio + ' ya salen') + ' ese día por otra agrupación: se guardará' + (nCambio === 1 ? '' : 'n') + ' como cambio puntual.';
+  if (!p.verTodas) txt += (txt ? ' ' : '') + '¿No aparece la tienda? Pulsa «Ver todas las tiendas». Tiene que estar activa en GIDT.';
+  ayudaEl.textContent = txt;
+}
+
+function pintarLimitePuntualGestorObs_() {
+  const p = GESTOR_OBS.puntual;
+  const hint = document.getElementById('gestor-puntual-lim-general');
+  const toggle = document.getElementById('gestor-puntual-lim-toggle');
+  const input = document.getElementById('gestor-puntual-lim');
+  if (!hint) return;
+  const n = p.seleccionadas.length;
+  const enOtra = GESTOR_OBS.puntualEnOtra || {};
+  if (n === 1) {
+    const limGeneral = p.limites[p.seleccionadas[0]];
+    hint.innerHTML = limGeneral
+      ? '<span class="num">' + escapeHtml(limGeneral) + '</span><span>El límite general de la tienda (viene de GIDT).</span>'
+      : '<span class="modal-campo-ayuda" style="margin:0">Esta tienda no tiene límite general en GIDT (sin límite).</span>';
+  } else if (n > 1) {
+    hint.innerHTML = '<span class="modal-campo-ayuda" style="margin:0">Cada tienda usará su límite general (de GIDT).</span>';
+  } else {
+    hint.innerHTML = '<span class="modal-campo-ayuda" style="margin:0">Elige primero la tienda.</span>';
+  }
+  // El límite "distinto solo este día" solo con una tienda puntual (a un
+  // cambio puntual no se le cambia el límite).
+  const puede = n === 1 && !enOtra[p.seleccionadas[0]];
+  if (!puede && p.limPropio) { p.limPropio = false; input.value = ''; }
+  toggle.style.display = puede ? '' : 'none';
+  toggle.textContent = p.limPropio ? 'Usar el límite general' : 'Poner un límite distinto solo para este día…';
+  input.style.display = p.limPropio ? '' : 'none';
+}
+
+/** Desplegables "Posición" y "Grupo de palets" con lo que tiene ese día la
+ *  agrupación elegida. */
+function pintarColocarPuntualGestorObs_() {
+  const p = GESTOR_OBS.puntual;
+  const selPos = document.getElementById('gestor-puntual-pos');
+  const selGrupo = document.getElementById('gestor-puntual-grupo');
+  if (!selPos || !selGrupo) return;
+  const seccion = ((GESTOR_OBS.datosDia && GESTOR_OBS.datosDia.secciones) || []).filter(function (s) { return s.nombre === p.agrupacion; })[0];
+  const tiendas = seccion ? (seccion.tiendas || []).filter(function (t) { return !t.salePorExcepcion; }) : [];
+  const posPrevia = selPos.value;
+  const grupoPrevio = selGrupo.value;
+  // Desde la plantilla (fechas lejanas) las filas no son de ese día: solo
+  // se ofrece al principio / al final.
+  const puedeDebajo = !GESTOR_OBS.datosDiaDePlantilla;
+  selPos.innerHTML = '<option value="final">Al final</option><option value="inicio">Al principio</option>' +
+    (puedeDebajo ? tiendas.map(function (t) {
+      return '<option value="' + escapeAttr(t.row) + '">Debajo de ' + escapeHtml(t.nombre) + '</option>';
+    }).join('') : '');
+  if (posPrevia && selPos.querySelector('option[value="' + CSS.escape(posPrevia) + '"]')) selPos.value = posPrevia;
+
+  const grupos = [];
+  const vistos = {};
+  tiendas.forEach(function (t) {
+    if (!t.notaGrupoId) return;
+    if (!vistos[t.notaGrupoId]) {
+      vistos[t.notaGrupoId] = { id: t.notaGrupoId, texto: t.nota || 'Grupo', limite: t.notaLimite, n: 0, nombres: [] };
+      grupos.push(vistos[t.notaGrupoId]);
+    }
+    vistos[t.notaGrupoId].n++;
+    vistos[t.notaGrupoId].nombres.push(t.nombre);
+  });
+  selGrupo.innerHTML = '<option value="">Sin grupo</option>' + grupos.map(function (g) {
+    return '<option value="' + escapeAttr(g.id) + '">' + escapeHtml(textoOpcionGrupoPalets_(g)) + '</option>';
+  }).join('') +
+    '<option value="__nuevo__">+ Crear grupo nuevo solo para este día…</option>';
+  if (grupoPrevio && selGrupo.querySelector('option[value="' + CSS.escape(grupoPrevio) + '"]')) selGrupo.value = grupoPrevio;
+  selGrupo.disabled = false;
+  const cajaNuevo = document.getElementById('gestor-puntual-grupo-nuevo');
+  if (cajaNuevo) cajaNuevo.style.display = selGrupo.value === '__nuevo__' ? '' : 'none';
+}
+
+/** Engancha los controles del bloque "Tienda puntual" (una vez, al crear el formulario). */
+function conectarControlesPuntualGestorObs_(wrap) {
+  const st = function () { return GESTOR_OBS.puntual || (GESTOR_OBS.puntual = nuevoEstadoPuntualGestorObs_()); };
+  wrap.querySelector('#gestor-puntual-agrupacion').addEventListener('change', function (e) {
+    const p = st();
+    p.agrupacion = e.target.value || null;
+    p.confirmado = false;
+    const pos = document.getElementById('gestor-puntual-pos');
+    const grupo = document.getElementById('gestor-puntual-grupo');
+    if (pos) pos.value = 'final';
+    if (grupo) grupo.value = '';
+    pintarPuntualGestorObs_();
+  });
+  let temporizador = null;
+  wrap.querySelector('#gestor-puntual-buscar').addEventListener('input', function (e) {
+    const el = e.target;
+    const ini = el.selectionStart, fin = el.selectionEnd;
+    el.value = el.value.toUpperCase();
+    el.setSelectionRange(ini, fin);
+    clearTimeout(temporizador);
+    temporizador = setTimeout(function () { st().filtro = el.value; pintarListaPuntualGestorObs_(); }, 150);
+  });
+  wrap.querySelector('#gestor-puntual-ver-todas').addEventListener('click', function () {
+    st().verTodas = !st().verTodas;
+    pintarListaPuntualGestorObs_();
+  });
+  wrap.querySelector('#gestor-puntual-marcar-todas').addEventListener('click', function () {
+    const p = st();
+    const enOtra = GESTOR_OBS.puntualEnOtra || {};
+    (GESTOR_OBS.puntualVisibles || []).forEach(function (t) {
+      // Las que ese día ya salen por otra agrupación se marcan una a una
+      // (serían un cambio puntual), no en bloque.
+      if (enOtra[t.tienda]) return;
+      p.limites[t.tienda] = t.limite != null ? String(t.limite) : '';
+      if (p.seleccionadas.indexOf(t.tienda) === -1) p.seleccionadas.push(t.tienda);
+    });
+    pintarListaPuntualGestorObs_();
+    pintarLimitePuntualGestorObs_();
+  });
+  wrap.querySelector('#gestor-puntual-desmarcar-todas').addEventListener('click', function () {
+    st().seleccionadas = [];
+    pintarListaPuntualGestorObs_();
+    pintarLimitePuntualGestorObs_();
+  });
+  wrap.querySelector('#gestor-puntual-grupo').addEventListener('change', function (e) {
+    const cajaNuevo = document.getElementById('gestor-puntual-grupo-nuevo');
+    const nuevo = e.target.value === '__nuevo__';
+    if (cajaNuevo) cajaNuevo.style.display = nuevo ? '' : 'none';
+    if (nuevo) setTimeout(function () { const i = document.getElementById('gestor-puntual-gn-texto'); if (i) i.focus(); }, 0);
+  });
+  wrap.querySelector('#gestor-puntual-gn-texto').addEventListener('input', function (e) {
+    const el = e.target;
+    const ini = el.selectionStart, fin = el.selectionEnd;
+    el.value = el.value.toUpperCase();
+    el.setSelectionRange(ini, fin);
+  });
+  wrap.querySelector('#gestor-puntual-gn-limite').addEventListener('input', function (e) {
+    e.target.value = e.target.value.replace(/[^0-9]/g, '');
+  });
+  wrap.querySelector('#gestor-puntual-lim-toggle').addEventListener('click', function () {
+    const p = st();
+    p.limPropio = !p.limPropio;
+    const input = document.getElementById('gestor-puntual-lim');
+    if (!p.limPropio) input.value = '';
+    pintarLimitePuntualGestorObs_();
+    if (p.limPropio) input.focus();
+  });
+}
+
+/** Guarda la(s) tienda(s) puntual(es) en una sola llamada (todo o nada). */
+function guardarTiendaPuntualDesdeGestor_() {
+  const fecha = GESTOR_OBS.fecha;
+  const p = GESTOR_OBS.puntual || {};
+  if (!p.agrupacion) { mostrarToast('Elige la agrupación', true); return; }
+  if (!(p.seleccionadas && p.seleccionadas.length)) { mostrarToast('Marca al menos una tienda', true); return; }
+  const enOtra = GESTOR_OBS.puntualEnOtra || {};
+  const cambios = p.seleccionadas.filter(function (k) { return !!enOtra[k]; });
+  const titulo = parsearNombreAgrupacion(p.agrupacion).titulo;
+
+  if (cambios.length && !p.confirmado) {
+    const una = cambios.length === 1;
+    abrirConfirmPuntualPlantilla_(
+      una ? 'Esta tienda ya sale ese día por otra agrupación' : 'Estas tiendas ya salen ese día por otra agrupación',
+      '<p class="confirm-puntual-intro">El <b>' + escapeHtml(formatearFechaLarga(fecha)) + '</b>:</p>' +
+      '<ul class="confirm-puntual-lista">' + cambios.map(function (k) {
+        const info = enOtra[k];
+        return '<li><b>' + escapeHtml(info.nombre) + '</b> sale por <b>' + escapeHtml(parsearNombreAgrupacion(info.agrupacion).titulo) + '</b></li>';
+      }).join('') + '</ul>' +
+      '<p>¿Pasarla' + (una ? '' : 's') + ' a <b>' + escapeHtml(titulo) + '</b> como <b>cambio puntual solo para ese día</b>?</p>' +
+      '<p class="confirm-puntual-nota">En su agrupación de siempre saldrá' + (una ? '' : 'n') + ' marcada' + (una ? '' : 's') + ' como "sale por excepción" y mantiene' + (una ? '' : 'n') + ' su límite.</p>',
+      una ? 'Sí, como cambio puntual' : ('Sí, las ' + cambios.length + ' como cambio puntual'),
+      function () {
+        p.confirmado = true;
+        guardarTiendaPuntualDesdeGestor_();
+      }
+    );
+    return;
+  }
+
+  let limite = '';
+  if (p.limPropio && p.seleccionadas.length === 1) {
+    limite = (document.getElementById('gestor-puntual-lim').value || '').trim().replace(',', '.');
+    if (limite === '' || isNaN(Number(limite)) || Number(limite) < 0) { document.getElementById('gestor-puntual-lim').focus(); return; }
+    // Igual que el general: se guarda como "usa el general".
+    const general = p.limites[p.seleccionadas[0]];
+    if (general !== '' && general != null && Number(general) === Number(limite)) limite = '';
+  }
+  const posValor = (document.getElementById('gestor-puntual-pos') || {}).value || 'final';
+  const grupoSel = (document.getElementById('gestor-puntual-grupo') || {}).value || '';
+  const grupoNuevo = grupoSel === '__nuevo__';
+  const grupoValor = grupoNuevo ? '' : grupoSel;
+  const grupoNuevoLimite = grupoNuevo ? ((document.getElementById('gestor-puntual-gn-limite') || {}).value || '').trim() : '';
+  // El nombre del grupo es opcional: vacío → «GRUPO MÁX. n».
+  const grupoNuevoTexto = grupoNuevo ? (((document.getElementById('gestor-puntual-gn-texto') || {}).value || '').trim() || ('GRUPO MÁX. ' + grupoNuevoLimite)) : '';
+  if (grupoNuevo && (!/^\d+$/.test(grupoNuevoLimite) || Number(grupoNuevoLimite) < 1)) {
+    mostrarToast('Pon el límite de palets del grupo nuevo', true);
+    return;
+  }
+  const posicion = (posValor === 'final' || posValor === 'inicio') ? posValor : 'debajo';
+
+  const btnGuardar = document.getElementById('modal-confirm-btn');
+  GESTOR_OBS.guardando = true;
+  if (btnGuardar) { btnGuardar.disabled = true; btnGuardar.textContent = 'Guardando…'; }
+
+  llamarApi_('guardarTiendaPuntual', [{
+    fecha: fecha,
+    agrupacion: p.agrupacion,
+    tiendas: p.seleccionadas.slice(),
+    limite: limite,
+    posicion: posicion,
+    debajoTienda: posicion === 'debajo' ? posValor : null,
+    grupoId: grupoValor || null,
+    grupoNuevoTexto: grupoNuevoTexto || null,
+    grupoNuevoLimite: grupoNuevoLimite || null
+  }])
+    .then(function (res) {
+      cerrarModal();
+      const nP = (res && res.puntuales) || 0;
+      const nC = (res && res.cambios) || 0;
+      const partes = [];
+      if (nP) partes.push(nP === 1 ? 'Tienda puntual guardada' : nP + ' tiendas puntuales guardadas');
+      if (nC) partes.push(nC === 1 ? '1 cambio puntual' : nC + ' cambios puntuales');
+      mostrarToast(partes.join(' y ') || 'Guardado');
+      if (document.getElementById('calendar-body')) cargarCalendario();
+      if (fecha === ESTADO.fecha && document.getElementById('dia-contenido')) cargarConteoDia();
+      if (ESTADO.vista === 'administracion' && ESTADO_ADMIN.seccionActiva === 'festivos') cargarFestivos();
+    })
+    .catch(function (err) {
+      GESTOR_OBS.guardando = false;
+      p.confirmado = false;
+      if (btnGuardar) { btnGuardar.disabled = false; actualizarBotonGuardarGestor_(); }
+      mostrarErrorServidor(err);
+    });
+}
+
+/* ---------------- AGRUPACIÓN PUNTUAL ----------------
+ * Una agrupación que ese día NO sale se añade solo para esa fecha. Se
+ * elige entre las agrupaciones de otros días (se copia la del día más
+ * cercano: agencia, notas de carga, grupos de palets...) y se marcan las
+ * tiendas. Las que ese día ya salen por otra agrupación hay que decir, una
+ * a una, si salen solo por la puntual (cambio puntual) o por las dos
+ * (doble salida). La plantilla de Rutas y tiendas no cambia. */
+
+function nuevoEstadoAgrpGestorObs_() {
+  return { agrupacion: null, lista: null, listaFecha: null, cargando: false, seleccionadas: [], modos: {}, verTodas: false, filtro: '' };
+}
+
+/** Agrupaciones que se pueden añadir ese día (se piden una vez por fecha). */
+function cargarListaAgrpGestorObs_() {
+  const a = GESTOR_OBS.agrp;
+  const fecha = GESTOR_OBS.fecha;
+  if (!fecha || a.cargando || (a.lista && a.listaFecha === fecha)) return;
+  a.cargando = true;
+  llamarApi_('getAgrupacionesPuntual', [fecha])
+    .then(function (lista) {
+      if (GESTOR_OBS.agrp !== a || GESTOR_OBS.fecha !== fecha) return;
+      a.cargando = false;
+      a.lista = lista || [];
+      a.listaFecha = fecha;
+      if (GESTOR_OBS.tipo === 'agrpuntual') pintarAgrpGestorObs_();
+    })
+    .catch(function (err) {
+      a.cargando = false;
+      const aviso = document.getElementById('gestor-agrp-aviso');
+      if (aviso) { aviso.textContent = 'No se han podido cargar las agrupaciones.'; aviso.style.display = ''; }
+      mostrarErrorServidor(err);
+    });
+}
+
+function agrpElegidaGestorObs_() {
+  const a = GESTOR_OBS.agrp;
+  return (a.lista || []).filter(function (x) { return x.nombre === a.agrupacion; })[0] || null;
+}
+
+/** Candidatas: { todas, deLaAgrupacion, enOtra }. No se ofrecen las que
+ *  ese día ya entran en algún sitio por un cambio puntual o tienda puntual. */
+function candidatasAgrpGestorObs_() {
+  const elegida = agrpElegidaGestorObs_();
+  const enElDia = tiendasDelDiaPuntualGestorObs_();
+  const enOtra = {};
+  const todas = (GESTOR_OBS.tiendasConfig || [])
+    .filter(function (t) {
+      const info = enElDia[claveComparableTienda_(t.tienda)];
+      if (!info) return true;
+      // Ya va en esta misma agrupación (al modificarla): es suya.
+      if (info.agrupacion === GESTOR_OBS.agrp.agrupacion) return true;
+      if (info.entra) return false;
+      enOtra[t.tienda] = info;
+      return true;
+    })
+    .sort(function (x, y) { return x.tienda.localeCompare(y.tienda); });
+  const suyas = {};
+  ((elegida && elegida.tiendas) || []).forEach(function (c) { suyas[claveComparableTienda_(c)] = true; });
+  const deLaAgrupacion = todas.filter(function (t) { return !!suyas[claveComparableTienda_(t.tienda)]; });
+  return { todas: todas, deLaAgrupacion: deLaAgrupacion, enOtra: enOtra };
+}
+
+function agrpCompletoGestorObs_() {
+  const a = GESTOR_OBS.agrp || {};
+  if (!GESTOR_OBS.datosDia || esDiaEspecialGestorObs_() || !a.agrupacion || !(a.seleccionadas && a.seleccionadas.length)) return false;
+  const enOtra = GESTOR_OBS.agrpEnOtra || {};
+  if (!a.seleccionadas.every(function (k) { return !enOtra[k] || !!a.modos[k]; })) return false;
+  if (((document.getElementById('gestor-agrp-grupo') || {}).value || '') === '__nuevo__') {
+    const l = ((document.getElementById('gestor-agrp-gn-limite') || {}).value || '').trim();
+    if (!/^\d+$/.test(l) || Number(l) < 1) return false;
+  }
+  return true;
+}
+
+function pintarAgrpGestorObs_() {
+  const campo = document.getElementById('gestor-agrp-campo');
+  if (!campo || GESTOR_OBS.tipo !== 'agrpuntual') return;
+  const aviso = document.getElementById('gestor-agrp-aviso');
+  const cuerpo = document.getElementById('gestor-agrp-cuerpo');
+  const a = GESTOR_OBS.agrp = GESTOR_OBS.agrp || nuevoEstadoAgrpGestorObs_();
+
+  if (!GESTOR_OBS.fecha || !GESTOR_OBS.datosDia) {
+    aviso.textContent = GESTOR_OBS.fecha ? 'Cargando las agrupaciones de ese día…' : 'Elige primero la fecha.';
+    aviso.classList.toggle('cargando-linea', /^Cargando/.test(aviso.textContent));
+    aviso.style.display = '';
+    cuerpo.style.display = 'none';
+    return;
+  }
+  if (esDiaEspecialGestorObs_()) {
+    aviso.textContent = 'Ese día es un conteo especial: las agrupaciones se añaden desde Rutas y tiendas.';
+    aviso.classList.toggle('cargando-linea', /^Cargando/.test(aviso.textContent));
+    aviso.style.display = '';
+    cuerpo.style.display = 'none';
+    return;
+  }
+  if (GESTOR_OBS.fecha < fechaHoyIsoGestorObs_()) {
+    aviso.textContent = 'No se puede añadir una agrupación puntual a un día que ya ha pasado.';
+    aviso.classList.toggle('cargando-linea', /^Cargando/.test(aviso.textContent));
+    aviso.style.display = '';
+    cuerpo.style.display = 'none';
+    return;
+  }
+  if (GESTOR_OBS.agrpEditar) {
+    // Modificar: no se elige agrupación; se trabaja sobre la que ya hay.
+    document.querySelectorAll('.gestor-tipo-pill[data-tipo]').forEach(function (b) {
+      if (b.getAttribute('data-tipo') !== 'agrpuntual') b.disabled = true;
+    });
+    const fechaInput = document.getElementById('gestor-fecha');
+    if (fechaInput) fechaInput.disabled = true;
+    const sec = (GESTOR_OBS.datosDia.secciones || []).filter(function (s) { return s.nombre === GESTOR_OBS.agrpEditar; })[0];
+    if (!sec) {
+      aviso.textContent = 'Esa agrupación puntual ya no existe ese día.';
+      aviso.classList.remove('cargando-linea');
+      aviso.style.display = '';
+      cuerpo.style.display = 'none';
+      return;
+    }
+    if (!a.lista) {
+      const actuales = (sec.tiendas || []).filter(function (t) { return !t.salePorExcepcion; }).map(function (t) { return t.nombre; });
+      const vistos = {};
+      const grupos = [];
+      (sec.tiendas || []).forEach(function (t) {
+        if (!t.notaGrupoId || !t.nota || vistos[t.nota]) return;
+        vistos[t.nota] = true;
+        grupos.push({ texto: t.nota, limite: t.notaLimite });
+      });
+      a.lista = [{ nombre: sec.nombre, dia: null, tiendas: actuales, grupos: grupos }];
+      a.listaFecha = GESTOR_OBS.fecha;
+      a.agrupacion = sec.nombre;
+      a.actuales = actuales;
+      a.editando = true;
+    }
+  } else {
+    cargarListaAgrpGestorObs_();
+  }
+  cargarTiendasConfigPuntualGestorObs_();
+  if (!a.lista) {
+    aviso.textContent = 'Cargando las agrupaciones que se pueden añadir…';
+    aviso.classList.toggle('cargando-linea', /^Cargando/.test(aviso.textContent));
+    aviso.style.display = '';
+    cuerpo.style.display = 'none';
+    return;
+  }
+  aviso.style.display = 'none';
+  aviso.classList.remove('cargando-linea');
+  cuerpo.style.display = '';
+
+  const selAgr = document.getElementById('gestor-agrp-agrupacion');
+  const ayudaAgr = document.getElementById('gestor-agrp-ayuda-agr');
+  if (a.agrupacion && !agrpElegidaGestorObs_()) a.agrupacion = null;
+  selAgr.innerHTML = '<option value="">' + (a.lista.length ? 'Elige la agrupación…' : 'Ese día ya salen todas las agrupaciones') + '</option>' +
+    a.lista.map(function (x) {
+      return '<option value="' + escapeAttr(x.nombre) + '"' + (x.nombre === a.agrupacion ? ' selected' : '') + '>' + escapeHtml(x.nombre) + '</option>';
+    }).join('');
+  selAgr.disabled = !a.lista.length || !!a.editando;
+  const elegida = agrpElegidaGestorObs_();
+  ayudaAgr.textContent = a.editando
+    ? 'Estás modificando esta agrupación puntual: marca las tiendas que tiene que llevar (las que desmarques se quitan), y cambia el grupo de palets o la posición si hace falta.'
+    : elegida
+    ? 'Se copia del ' + String(elegida.dia || '').toLowerCase() + ' (agencia, notas de carga y grupos de palets). Solo salen las agrupaciones que ese día no tienen ya.'
+    : 'Solo salen las agrupaciones que ese día no tienen ya.';
+
+  const resto = document.getElementById('gestor-agrp-resto');
+  if (!a.agrupacion) { resto.style.display = 'none'; actualizarBotonGuardarGestor_(); return; }
+  resto.style.display = '';
+  pintarListaAgrpGestorObs_();
+  pintarPosicionAgrpGestorObs_();
+  pintarGrupoAgrpGestorObs_();
+  actualizarBotonGuardarGestor_();
+}
+
+/** Desplegable "Grupo de palets de las tiendas": como en la agrupación
+ *  copiada, sin grupo, uno de sus grupos, o uno nuevo solo para ese día. */
+function pintarGrupoAgrpGestorObs_() {
+  const sel = document.getElementById('gestor-agrp-grupo');
+  if (!sel) return;
+  const elegida = agrpElegidaGestorObs_();
+  const previa = sel.value;
+  const grupos = (elegida && elegida.grupos) || [];
+  const editando = !!(GESTOR_OBS.agrp && GESTOR_OBS.agrp.editando);
+  sel.innerHTML =
+    '<option value="">' + (editando ? 'Dejar los grupos como están'
+      : (grupos.length ? 'Cada tienda con su grupo de siempre (como el ' + escapeHtml(String((elegida && elegida.dia) || '').toLowerCase()) + ')' : 'Sin grupo')) + '</option>' +
+    (grupos.length || editando ? '<option value="__ninguno__">Sin grupo</option>' : '') +
+    grupos.map(function (g) {
+      return '<option value="' + escapeAttr(g.texto) + '">Todas en: ' + escapeHtml(g.texto) + (g.limite != null ? ' (' + escapeHtml(String(g.limite)) + ' palets)' : '') + '</option>';
+    }).join('') +
+    '<option value="__nuevo__">+ Crear grupo nuevo solo para este día…</option>';
+  if (previa && sel.querySelector('option[value="' + CSS.escape(previa) + '"]')) sel.value = previa;
+  const caja = document.getElementById('gestor-agrp-grupo-nuevo');
+  if (caja) caja.style.display = sel.value === '__nuevo__' ? '' : 'none';
+}
+
+/** Opciones de "Posición en el conteo": al final, al principio o debajo de
+ *  cada agrupación de ese día (en el orden del conteo). */
+function opcionesPosicionAgrupacionHtml_(secciones, excluir, actual) {
+  const lista = (secciones || []).filter(function (s) { return !s.puntual && s.nombre !== excluir; });
+  return '<option value="">Al final</option>' +
+    '<option value="__inicio__"' + (actual === '__inicio__' ? ' selected' : '') + '>Al principio</option>' +
+    lista.map(function (s) {
+      return '<option value="' + escapeAttr(s.nombre) + '"' + (s.nombre === actual ? ' selected' : '') + '>Debajo de ' + escapeHtml(s.nombre) + '</option>';
+    }).join('');
+}
+
+function pintarPosicionAgrpGestorObs_() {
+  const sel = document.getElementById('gestor-agrp-pos');
+  if (!sel) return;
+  const a = GESTOR_OBS.agrp || {};
+  const secciones = (GESTOR_OBS.datosDia && GESTOR_OBS.datosDia.secciones) || [];
+  let previa = sel.value;
+  if (a.editando && !a.posInicial) {
+    previa = posicionActualAgrupacion_(secciones, a.agrupacion);
+    a.posInicial = true;
+  }
+  sel.innerHTML = opcionesPosicionAgrupacionHtml_(secciones, a.editando ? a.agrupacion : null, previa);
+  if (previa && sel.querySelector('option[value="' + CSS.escape(previa) + '"]')) sel.value = previa;
+}
+
+/** Posición actual de una agrupación en el conteo: '__inicio__', el nombre
+ *  de la agrupación (no puntual) que tiene encima, o '' si va la última. */
+function posicionActualAgrupacion_(secciones, nombre) {
+  const i = secciones.map(function (s) { return s.nombre; }).indexOf(nombre);
+  if (i === 0) return '__inicio__';
+  if (i < 0 || i === secciones.length - 1) return '';
+  for (let k = i - 1; k >= 0; k--) { if (!secciones[k].puntual) return secciones[k].nombre; }
+  return '__inicio__';
+}
+
+function pintarListaAgrpGestorObs_() {
+  const a = GESTOR_OBS.agrp;
+  const listaEl = document.getElementById('gestor-agrp-lista');
+  const btnVer = document.getElementById('gestor-agrp-ver-todas');
+  const btnMarcar = document.getElementById('gestor-agrp-marcar-todas');
+  if (!listaEl) return;
+  btnVer.textContent = a.verTodas ? ('Ver solo las de ' + parsearNombreAgrupacion(a.agrupacion).titulo) : 'Ver todas las tiendas';
+
+  if (!GESTOR_OBS.tiendasConfig) {
+    listaEl.innerHTML = '<div class="modal-plantilla-tienda-vacio cargando-linea"><span class="spinner-mini"></span> Cargando tiendas…</div>';
+    document.getElementById('gestor-agrp-ayuda-lista').textContent = '';
+    pintarConflictosAgrpGestorObs_();
+    return;
+  }
+  const c = candidatasAgrpGestorObs_();
+  if (a.editando && !a.selInicial) {
+    const act = {};
+    (a.actuales || []).forEach(function (n) { act[claveComparableTienda_(n)] = true; });
+    a.seleccionadas = c.todas.filter(function (t) { return act[claveComparableTienda_(t.tienda)]; }).map(function (t) { return t.tienda; });
+    a.selInicial = true;
+  }
+  const validas = c.todas.map(function (t) { return t.tienda; });
+  a.seleccionadas = a.seleccionadas.filter(function (k) { return validas.indexOf(k) !== -1; });
+  GESTOR_OBS.agrpEnOtra = c.enOtra;
+
+  const base = a.verTodas ? c.todas : c.deLaAgrupacion;
+  const f = String(a.filtro || '').trim().toLowerCase();
+  const items = f ? base.filter(function (t) { return t.tienda.toLowerCase().indexOf(f) !== -1; }) : base;
+  GESTOR_OBS.agrpVisibles = items;
+  btnMarcar.textContent = f ? ('Marcar las ' + items.length + ' que se ven') : 'Marcar todas';
+
+  if (!items.length) {
+    listaEl.innerHTML = '<div class="modal-plantilla-tienda-vacio">' +
+      (f ? 'Ninguna tienda coincide.'
+         : (a.verTodas ? 'No queda ninguna tienda por añadir ese día.'
+                       : 'Esta agrupación no tiene tiendas para añadir. Pulsa «Ver todas las tiendas» para elegir otra.')) +
+      '</div>';
+  } else {
+    listaEl.innerHTML = items.map(function (t) {
+      const marcada = a.seleccionadas.indexOf(t.tienda) !== -1;
+      const otra = c.enOtra[t.tienda];
+      return '<button type="button" class="modal-plantilla-tienda-item' + (marcada ? ' activa' : '') + '" data-clave="' + escapeAttr(t.tienda) + '">' +
+        '<span class="modal-plantilla-tienda-check">' + (marcada ? '✓' : '') + '</span>' +
+        '<span>' + escapeHtml(t.tienda) + '</span>' +
+        (otra
+          ? '<span class="modal-plantilla-tienda-badge en-otra" title="Ese día ya sale por ' + escapeAttr(otra.agrupacion) + '. Si la marcas, tendrás que elegir si sale solo por la nueva o por las dos.">en ' + escapeHtml(parsearNombreAgrupacion(otra.agrupacion).titulo) + '</span>'
+          : '') +
+      '</button>';
+    }).join('');
+    listaEl.querySelectorAll('[data-clave]').forEach(function (btn) {
+      btn.onclick = function () {
+        const clave = btn.getAttribute('data-clave');
+        const i = a.seleccionadas.indexOf(clave);
+        if (i === -1) a.seleccionadas.push(clave); else { a.seleccionadas.splice(i, 1); delete a.modos[clave]; }
+        btn.classList.toggle('activa', i === -1);
+        btn.querySelector('.modal-plantilla-tienda-check').textContent = i === -1 ? '✓' : '';
+        actualizarAyudaListaAgrpGestorObs_();
+        pintarConflictosAgrpGestorObs_();
+        actualizarBotonGuardarGestor_();
+      };
+    });
+  }
+  actualizarAyudaListaAgrpGestorObs_();
+  pintarConflictosAgrpGestorObs_();
+}
+
+function actualizarAyudaListaAgrpGestorObs_() {
+  const a = GESTOR_OBS.agrp;
+  const ayudaEl = document.getElementById('gestor-agrp-ayuda-lista');
+  if (!ayudaEl) return;
+  const n = a.seleccionadas.length;
+  let txt = n ? (n === 1 ? '1 tienda marcada.' : n + ' tiendas marcadas.') : '';
+  if (!a.verTodas) txt += (txt ? ' ' : '') + 'Salen las tiendas que la agrupación lleva otros días. ¿Falta alguna? Pulsa «Ver todas las tiendas» (tiene que estar activa en GIDT).';
+  ayudaEl.textContent = txt;
+}
+
+/** Tiendas marcadas que ese día ya salen por otra agrupación: hay que elegir
+ *  una a una si salen solo por la nueva o por las dos. */
+function pintarConflictosAgrpGestorObs_() {
+  const a = GESTOR_OBS.agrp;
+  const cont = document.getElementById('gestor-agrp-conflictos');
+  if (!cont) return;
+  const enOtra = GESTOR_OBS.agrpEnOtra || {};
+  const conflictos = a.seleccionadas.filter(function (k) { return !!enOtra[k]; }).sort();
+  if (!conflictos.length) { cont.style.display = 'none'; cont.innerHTML = ''; return; }
+  const titulo = parsearNombreAgrupacion(a.agrupacion).titulo;
+  const pendientes = conflictos.filter(function (k) { return !a.modos[k]; }).length;
+  cont.style.display = '';
+  cont.innerHTML =
+    '<div class="gestor-agrp-conf-cab">' +
+      '<span>' + (conflictos.length === 1 ? 'Esta tienda ya sale' : 'Estas ' + conflictos.length + ' tiendas ya salen') + ' ese día por otra agrupación. Elige por dónde sale' + (conflictos.length === 1 ? '' : 'n') + ':</span>' +
+      (conflictos.length > 1
+        ? '<span class="gestor-agrp-conf-todas">Todas: ' +
+            '<button type="button" class="modal-link-btn" data-todas="mover">solo por ' + escapeHtml(titulo) + '</button> · ' +
+            '<button type="button" class="modal-link-btn" data-todas="doble">por las dos</button></span>'
+        : '') +
+    '</div>' +
+    conflictos.map(function (k) {
+      const info = enOtra[k];
+      const m = a.modos[k] || '';
+      return '<div class="gestor-agrp-conf-fila' + (m ? '' : ' pendiente') + '">' +
+        '<div class="gestor-agrp-conf-tienda"><b>' + escapeHtml(info.nombre) + '</b><span>sale por ' + escapeHtml(parsearNombreAgrupacion(info.agrupacion).titulo) + '</span></div>' +
+        '<div class="gestor-tipo-pills gestor-pills-2">' +
+          '<button type="button" class="gestor-tipo-pill' + (m === 'mover' ? ' activa' : '') + '" data-clave="' + escapeAttr(k) + '" data-modo="mover">Solo por ' + escapeHtml(titulo) + '</button>' +
+          '<button type="button" class="gestor-tipo-pill' + (m === 'doble' ? ' activa' : '') + '" data-clave="' + escapeAttr(k) + '" data-modo="doble">Por las dos (doble salida)</button>' +
+        '</div>' +
+      '</div>';
+    }).join('') +
+    (pendientes ? '<div class="gestor-agrp-conf-falta">Falta elegir en ' + pendientes + (pendientes === 1 ? ' tienda.' : ' tiendas.') + '</div>' : '') +
+    '<div class="gestor-campo-ayuda">«Solo por…»: en su agrupación de siempre sale como "sale por excepción". «Por las dos»: sale en las dos agrupaciones con 60, PTA y CARTAMA.</div>';
+  cont.querySelectorAll('button[data-modo]').forEach(function (btn) {
+    btn.onclick = function () {
+      a.modos[btn.getAttribute('data-clave')] = btn.getAttribute('data-modo');
+      pintarConflictosAgrpGestorObs_();
+      actualizarBotonGuardarGestor_();
+    };
+  });
+  cont.querySelectorAll('button[data-todas]').forEach(function (btn) {
+    btn.onclick = function () {
+      conflictos.forEach(function (k) { a.modos[k] = btn.getAttribute('data-todas'); });
+      pintarConflictosAgrpGestorObs_();
+      actualizarBotonGuardarGestor_();
+    };
+  });
+}
+
+function fechaHoyIsoGestorObs_() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+
+/** Engancha los controles del bloque "Agrupación puntual" (una vez). */
+function conectarControlesAgrpGestorObs_(wrap) {
+  const st = function () { return GESTOR_OBS.agrp || (GESTOR_OBS.agrp = nuevoEstadoAgrpGestorObs_()); };
+  wrap.querySelector('#gestor-agrp-agrupacion').addEventListener('change', function (e) {
+    const a = st();
+    a.agrupacion = e.target.value || null;
+    a.seleccionadas = [];
+    a.modos = {};
+    a.verTodas = false;
+    a.filtro = '';
+    const buscar = document.getElementById('gestor-agrp-buscar');
+    if (buscar) buscar.value = '';
+    const selGrupo = document.getElementById('gestor-agrp-grupo');
+    if (selGrupo) selGrupo.value = '';
+    pintarAgrpGestorObs_();
+  });
+  wrap.querySelector('#gestor-agrp-grupo').addEventListener('change', function (e) {
+    const caja = document.getElementById('gestor-agrp-grupo-nuevo');
+    const nuevo = e.target.value === '__nuevo__';
+    if (caja) caja.style.display = nuevo ? '' : 'none';
+    if (nuevo) setTimeout(function () { const i = document.getElementById('gestor-agrp-gn-texto'); if (i) i.focus(); }, 0);
+  });
+  wrap.querySelector('#gestor-agrp-gn-texto').addEventListener('input', function (e) {
+    const el = e.target;
+    const ini = el.selectionStart, fin = el.selectionEnd;
+    el.value = el.value.toUpperCase();
+    el.setSelectionRange(ini, fin);
+  });
+  wrap.querySelector('#gestor-agrp-gn-limite').addEventListener('input', function (e) {
+    e.target.value = e.target.value.replace(/[^0-9]/g, '');
+  });
+  let temporizador = null;
+  wrap.querySelector('#gestor-agrp-buscar').addEventListener('input', function (e) {
+    const el = e.target;
+    const ini = el.selectionStart, fin = el.selectionEnd;
+    el.value = el.value.toUpperCase();
+    el.setSelectionRange(ini, fin);
+    clearTimeout(temporizador);
+    temporizador = setTimeout(function () { st().filtro = el.value; pintarListaAgrpGestorObs_(); }, 150);
+  });
+  wrap.querySelector('#gestor-agrp-ver-todas').addEventListener('click', function () {
+    st().verTodas = !st().verTodas;
+    pintarListaAgrpGestorObs_();
+  });
+  wrap.querySelector('#gestor-agrp-marcar-todas').addEventListener('click', function () {
+    const a = st();
+    (GESTOR_OBS.agrpVisibles || []).forEach(function (t) {
+      if (a.seleccionadas.indexOf(t.tienda) === -1) a.seleccionadas.push(t.tienda);
+    });
+    pintarListaAgrpGestorObs_();
+    actualizarBotonGuardarGestor_();
+  });
+  wrap.querySelector('#gestor-agrp-desmarcar-todas').addEventListener('click', function () {
+    const a = st();
+    a.seleccionadas = [];
+    a.modos = {};
+    pintarListaAgrpGestorObs_();
+    actualizarBotonGuardarGestor_();
+  });
+}
+
+/** Abre la ventana de "Agrupación puntual" para modificar una ya creada
+ *  (desde el lápiz de su tarjeta en Bloqueos y cambios). */
+function abrirEditarAgrupacionPuntual(fecha, agrupacion) {
+  abrirGestorObservaciones(fecha);
+  GESTOR_OBS.agrpEditar = agrupacion;
+  document.getElementById('modal-title').textContent = 'Modificar agrupación puntual';
+  const pill = document.querySelector('.gestor-tipo-pill[data-tipo="agrpuntual"]');
+  if (pill) { pill.disabled = false; pill.click(); }
+}
+
+/** Abre la ventana de "Cambio puntual" para modificar uno ya guardado
+ *  (lápiz de su tarjeta en Bloqueos y cambios), con la tienda, la
+ *  agrupación destino, el modo, las naves y el plazo ya puestos.
+ *  info: lo que monta datosCambioPuntualFestivos_ (festivos.js). */
+function abrirEditarCambioPuntual(info) {
+  abrirGestorObservaciones(info.fecha);
+  document.getElementById('modal-title').textContent = info.modo === 'doble' ? 'Modificar doble salida' : 'Modificar cambio puntual';
+  const pill = document.querySelector('.gestor-tipo-pill[data-tipo="cambio"]');
+  if (pill) pill.click();
+  GESTOR_OBS.cambioEditar = info;
+  GESTOR_OBS.seleccion = {
+    origenes: [{ agrupacion: info.origen, tienda: info.tienda, transito: info.transito }],
+    destino: info.destino,
+    transitoOverride: info.transitoOverride,
+    modo: info.modo,
+    campos: (info.campos || []).slice(),
+    compartidos: (info.compartidos || []).slice(),
+    extras: Object.assign({}, info.extras || {})
+  };
+  // Fecha y tipo fijos: se está modificando ese cambio, no creando otro.
+  const fechaEl = document.getElementById('gestor-fecha');
+  if (fechaEl) fechaEl.disabled = true;
+  const tipos = document.querySelector('.gestor-tipo-principal');
+  const campoTipos = tipos && tipos.closest('.gestor-campo');
+  if (campoTipos) campoTipos.style.display = 'none';
+  actualizarFormularioSegunTipo_();
+}
+
+/** Guarda la modificación de un cambio puntual: quita el de antes y guarda
+ *  el nuevo con los datos de la ventana. Si el nuevo no se puede guardar,
+ *  se vuelve a poner el de antes tal cual estaba. */
+function guardarEdicionCambioPuntual_() {
+  const info = GESTOR_OBS.cambioEditar;
+  const sel = GESTOR_OBS.seleccion || {};
+  const fecha = GESTOR_OBS.fecha;
+  const dia = (GESTOR_OBS.datosDia && GESTOR_OBS.datosDia.dia) || info.dia || '';
+  if (!sel.destino) { mostrarToast('Elige la agrupación destino', true); return; }
+  const esDoble = sel.modo === 'doble';
+  const ordenar = function (l) { return ['c60', 'pta', 'cart'].filter(function (c) { return (l || []).indexOf(c) !== -1; }); };
+  const camposDestino = ordenar(sel.campos);
+  const camposCompartidos = camposDestino.filter(function (c) { return (sel.compartidos || []).indexOf(c) !== -1; });
+  if (esDoble && !camposDestino.length) {
+    mostrarToast('Marca qué naves (60, PTA o CARTAMA) salen por ' + parsearNombreAgrupacion(sel.destino).titulo, true);
+    return;
+  }
+
+  // Casillas especiales: mismo orden de claves para poder compararlas.
+  const textoExtras = function (o) {
+    return Object.keys(o || {}).sort().map(function (k) { return k + ':' + o[k]; }).join(',');
+  };
+  const camposExtra = esDoble ? extrasPayloadGestorObs_(sel) : null;
+
+  // Sin cambios: se cierra sin tocar nada. (Una doble salida guardada antes
+  // de las casillas especiales trae info.extras = null.)
+  const transitoNuevo = sel.transitoOverride != null ? sel.transitoOverride : null;
+  const igual = sel.destino === info.destino && (esDoble ? 'doble' : 'mover') === info.modo &&
+    (!esDoble || (camposDestino.join() === ordenar(info.campos).join() && camposCompartidos.join() === ordenar(info.compartidos).join() &&
+      info.extras != null && textoExtras(camposExtra) === textoExtras(info.extras))) &&
+    transitoNuevo === (info.transitoOverride != null ? info.transitoOverride : null);
+  if (igual) { cerrarModal(); return; }
+
+  const datosCambio = function (destino, modo, campos, compartidos, transito, extras) {
+    return {
+      fecha: fecha,
+      dia: dia,
+      agrupacionOrigen: info.origen,
+      tienda: info.tienda,
+      agrupacionDestino: destino,
+      transito: transito,
+      modo: modo,
+      camposDestino: modo === 'doble' ? campos : null,
+      camposCompartidos: modo === 'doble' ? compartidos : null,
+      camposExtra: modo === 'doble' ? extras : null
+    };
+  };
+  const nuevo = datosCambio(sel.destino, esDoble ? 'doble' : 'mover', camposDestino, camposCompartidos, transitoNuevo, camposExtra);
+  // El de antes se vuelve a poner tal cual (info.extras null = como se guardaba antes).
+  const anterior = datosCambio(info.destino, info.modo, ordenar(info.campos), ordenar(info.compartidos), info.transitoOverride != null ? info.transitoOverride : null, info.extras || null);
+
+  const btnGuardar = document.getElementById('modal-confirm-btn');
+  GESTOR_OBS.guardando = true;
+  if (btnGuardar) { btnGuardar.disabled = true; btnGuardar.textContent = 'Guardando…'; }
+
+  function refrescar() {
+    if (document.getElementById('calendar-body')) cargarCalendario();
+    if (fecha === ESTADO.fecha && document.getElementById('dia-contenido')) cargarConteoDia();
+    if (ESTADO.vista === 'administracion' && ESTADO_ADMIN.seccionActiva === 'festivos') cargarFestivos();
+  }
+  function fallo(err) {
+    GESTOR_OBS.guardando = false;
+    if (btnGuardar) { btnGuardar.disabled = false; actualizarBotonGuardarGestor_(); }
+    mostrarErrorServidor(err);
+  }
+
+  llamarApi_('eliminarExcepcionTienda', [info.id])
+    .then(function () {
+      return llamarApi_('guardarExcepcionTienda', [nuevo])
+        .then(function () {
+          cerrarModal();
+          mostrarToast(esDoble ? 'Doble salida modificada' : 'Cambio puntual modificado');
+          refrescar();
+        })
+        .catch(function (errNuevo) {
+          // No se ha podido guardar el nuevo: se vuelve a poner el de antes.
+          return llamarApi_('guardarExcepcionTienda', [anterior])
+            .then(function () { refrescar(); fallo(errNuevo); })
+            .catch(function () {
+              refrescar();
+              cerrarModal();
+              mostrarErrorServidor(new Error('No se ha podido guardar el cambio y tampoco volver a poner el de antes: ' +
+                info.tienda + ' ya no tiene cambio puntual ese día. Vuelve a crearlo desde «Añadir observación». (' +
+                ((errNuevo && errNuevo.message) || errNuevo) + ')'));
+            });
+        });
+    })
+    .catch(fallo);
+}
+
+/** Crea la agrupación puntual con sus tiendas en una sola llamada (todo o nada). */
+function guardarAgrpDesdeGestor_() {
+  const fecha = GESTOR_OBS.fecha;
+  const a = GESTOR_OBS.agrp || {};
+  if (!a.agrupacion) { mostrarToast('Elige la agrupación', true); return; }
+  if (!(a.seleccionadas && a.seleccionadas.length)) { mostrarToast('Marca al menos una tienda', true); return; }
+  const enOtra = GESTOR_OBS.agrpEnOtra || {};
+  if (!agrpCompletoGestorObs_()) { mostrarToast('Elige por dónde sale cada tienda que ya sale por otra agrupación', true); return; }
+
+  const btnGuardar = document.getElementById('modal-confirm-btn');
+  GESTOR_OBS.guardando = true;
+  if (btnGuardar) { btnGuardar.disabled = true; btnGuardar.textContent = 'Guardando…'; }
+
+  llamarApi_(a.editando ? 'editarAgrupacionPuntual' : 'crearAgrupacionPuntual', [{
+    fecha: fecha,
+    agrupacion: a.agrupacion,
+    // Al modificar se manda siempre ('' = al final); al crear, vacío = al final.
+    debajo: a.editando ? ((document.getElementById('gestor-agrp-pos') || {}).value || '') : ((document.getElementById('gestor-agrp-pos') || {}).value || null),
+    grupo: (document.getElementById('gestor-agrp-grupo') || {}).value || null,
+    // Nombre del grupo nuevo opcional: vacío → «GRUPO MÁX. n».
+    grupoNuevoTexto: ((document.getElementById('gestor-agrp-grupo') || {}).value || '') === '__nuevo__'
+      ? (((document.getElementById('gestor-agrp-gn-texto') || {}).value || '').trim() ||
+         ('GRUPO MÁX. ' + ((document.getElementById('gestor-agrp-gn-limite') || {}).value || '').trim()))
+      : (((document.getElementById('gestor-agrp-gn-texto') || {}).value || '').trim() || null),
+    grupoNuevoLimite: ((document.getElementById('gestor-agrp-gn-limite') || {}).value || '').trim() || null,
+    tiendas: a.seleccionadas.map(function (k) { return { tienda: k, modo: enOtra[k] ? a.modos[k] : null }; })
+  }])
+    .then(function (res) {
+      cerrarModal();
+      const nC = (res && res.cambios) || 0;
+      if (a.editando) mostrarToast('Agrupación puntual modificada');
+      else mostrarToast('Agrupación puntual añadida' + (nC ? ' (' + nC + (nC === 1 ? ' cambio puntual)' : ' cambios puntuales)') : ''));
+      if (document.getElementById('calendar-body')) cargarCalendario();
+      if (fecha === ESTADO.fecha && document.getElementById('dia-contenido')) cargarConteoDia();
+      if (ESTADO.vista === 'administracion' && ESTADO_ADMIN.seccionActiva === 'festivos') cargarFestivos();
+    })
+    .catch(function (err) {
+      GESTOR_OBS.guardando = false;
+      if (btnGuardar) { btnGuardar.disabled = false; actualizarBotonGuardarGestor_(); }
+      mostrarErrorServidor(err);
+    });
+}
+
+/* ---------------- GRUPOS DE PALETS PUNTUALES ----------------
+ * Tipo «Grupos de palets» de Añadir observación: los grupos de palets de
+ * una agrupación cambiados solo para una fecha (crear, borrar, cambiar
+ * texto o límite y meter o sacar tiendas, también las tiendas puntuales y
+ * las que entran por un cambio puntual). La plantilla de Rutas y tiendas no
+ * cambia. Supabase: get_grupos_puntuales / guardar_grupos_puntuales /
+ * quitar_grupos_puntuales.
+ */
+function nuevoEstadoGpGestorObs_(agrupacion) {
+  return { agrupacion: agrupacion || null, datos: null, cargando: false, error: null, grupos: [], activo: -1, cargaId: 0 };
+}
+
+/** Abre la ventana en «Grupos de palets» con la agrupación ya elegida
+ *  (lápiz de su tarjeta en Bloqueos y cambios). */
+function abrirEditarGruposPuntuales(fecha, agrupacion) {
+  abrirGestorObservaciones(fecha);
+  GESTOR_OBS.gpEditar = agrupacion;
+  document.getElementById('modal-title').textContent = 'Modificar grupos de palets puntuales';
+  const pill = document.querySelector('.gestor-tipo-pill[data-tipo="grupos"]');
+  if (pill) { pill.disabled = false; pill.click(); }
+}
+
+function nombreTiendaGpGestorObs_(t) {
+  return quitarCodigoTienda(quitarMarcadorNombre(t.nombre || ''));
+}
+
+/** Pasa lo que devuelve el servidor al estado editable de la ventana. */
+function prepararGruposGpGestorObs_(datos) {
+  const porId = {};
+  const grupos = (datos.grupos || []).map(function (g) {
+    const x = { id: g.id, origenId: g.origenId || null, texto: g.texto || '', limite: g.limite != null ? String(g.limite) : '', tipo: g.tipo || '', tiendas: [], excs: [] };
+    porId[g.id] = x;
+    return x;
+  });
+  (datos.tiendas || []).forEach(function (t) {
+    const g = t.grupoId && porId[t.grupoId];
+    if (!g) return;
+    if (t.tipo === 'normal') g.tiendas.push(t.id); else g.excs.push(t.id);
+  });
+  return grupos;
+}
+
+function cargarGpGestorObs_() {
+  const gp = GESTOR_OBS.gp;
+  const fecha = GESTOR_OBS.fecha;
+  if (!gp || !gp.agrupacion || !fecha) return;
+  const miId = gp.cargaId + 1;
+  gp.cargaId = miId;
+  gp.cargando = true;
+  gp.error = null;
+  gp.datos = null;
+  pintarGpGestorObs_();
+  llamarApi_('getGruposPuntuales', [fecha, gp.agrupacion])
+    .then(function (datos) {
+      if (GESTOR_OBS.gp !== gp || gp.cargaId !== miId || GESTOR_OBS.fecha !== fecha) return;
+      gp.cargando = false;
+      gp.datos = datos || {};
+      gp.grupos = prepararGruposGpGestorObs_(gp.datos);
+      gp.activo = gp.grupos.length ? 0 : -1;
+      pintarGpGestorObs_();
+      actualizarBotonGuardarGestor_();
+    })
+    .catch(function (err) {
+      if (GESTOR_OBS.gp !== gp || gp.cargaId !== miId) return;
+      gp.cargando = false;
+      gp.error = (err && err.message) ? err.message : String(err);
+      pintarGpGestorObs_();
+    });
+}
+
+function gpBloqueoGestorObs_() {
+  const gp = GESTOR_OBS.gp || {};
+  if (GESTOR_OBS.fecha && GESTOR_OBS.fecha < fechaHoyIsoGestorObs_()) return 'Ese día ya ha pasado: los grupos de palets puntuales solo se pueden cambiar para hoy o días que vienen.';
+  return (gp.datos && gp.datos.bloqueo) || null;
+}
+
+function gpCompletoGestorObs_() {
+  const gp = GESTOR_OBS.gp || {};
+  if (!GESTOR_OBS.datosDia || !gp.datos || gp.cargando || gpBloqueoGestorObs_()) return false;
+  return gp.grupos.every(function (g) {
+    return (g.tiendas.length + g.excs.length) > 0 && (g.limite === '' || Number(g.limite) >= 1);
+  });
+}
+
+/** Marcas naranjas de lo que cambia respecto a los grupos de siempre. */
+function cambiosGrupoGpGestorObs_(g) {
+  const gp = GESTOR_OBS.gp;
+  const datos = gp.datos || {};
+  if (!g.origenId) return ['GRUPO NUEVO SOLO ESTE DÍA'];
+  const s = (datos.siempre || []).filter(function (x) { return x.id === g.origenId; })[0];
+  if (!s) return ['SOLO ESTE DÍA'];
+  const marcas = [];
+  if ((g.texto || '').trim().toUpperCase() !== (s.texto || '').trim().toUpperCase()) marcas.push('ANTES: ' + (s.texto || ''));
+  const limS = s.limite != null ? String(s.limite) : '';
+  if (String(g.limite || '') !== limS) marcas.push('LÍMITE ' + (limS || 'SIN LÍMITE') + ' → ' + (g.limite || 'SIN LÍMITE'));
+  if ((g.tipo || '') !== (s.tipo || '')) marcas.push(g.tipo === 'total' ? 'SOLO INFORMATIVO' : 'YA NO ES SOLO INFORMATIVO');
+  (datos.tiendas || []).forEach(function (t) {
+    if (t.tipo !== 'normal') return;
+    const antes = t.grupoSiempre === g.origenId;
+    const ahora = g.tiendas.indexOf(t.id) !== -1;
+    if (ahora && !antes) marcas.push('+ ' + nombreTiendaGpGestorObs_(t));
+    if (antes && !ahora) marcas.push('− ' + nombreTiendaGpGestorObs_(t));
+  });
+  return marcas;
+}
+
+function pintarGpGestorObs_() {
+  const campo = document.getElementById('gestor-gp-campo');
+  if (!campo || GESTOR_OBS.tipo !== 'grupos') return;
+  const gp = GESTOR_OBS.gp = GESTOR_OBS.gp || nuevoEstadoGpGestorObs_();
+  const sel = document.getElementById('gestor-gp-agrupacion');
+  const aviso = document.getElementById('gestor-gp-aviso');
+  const editor = document.getElementById('gestor-gp-editor');
+
+  function avisar(texto, cargando) {
+    aviso.textContent = texto;
+    aviso.classList.toggle('cargando-linea', !!cargando);
+    aviso.style.display = texto ? '' : 'none';
+  }
+
+  if (!GESTOR_OBS.fecha || !GESTOR_OBS.datosDia) {
+    sel.style.display = 'none';
+    sel.previousElementSibling.style.display = 'none';
+    avisar(GESTOR_OBS.fecha ? 'Cargando las agrupaciones de ese día…' : 'Elige primero la fecha.', !!GESTOR_OBS.fecha);
+    editor.innerHTML = '';
+    return;
+  }
+  sel.style.display = '';
+  sel.previousElementSibling.style.display = '';
+
+  const nombres = (GESTOR_OBS.datosDia.secciones || []).map(function (x) { return x.nombre; });
+  if (gp.agrupacion && nombres.indexOf(gp.agrupacion) === -1) nombres.unshift(gp.agrupacion);
+  sel.innerHTML = '<option value="">Elige la agrupación…</option>' + nombres.map(function (n) {
+    return '<option value="' + escapeAttr(n) + '"' + (n === gp.agrupacion ? ' selected' : '') + '>' + escapeHtml(n) + '</option>';
+  }).join('');
+
+  const pasado = GESTOR_OBS.fecha < fechaHoyIsoGestorObs_();
+  if (pasado) {
+    avisar('Ese día ya ha pasado: los grupos de palets puntuales solo se pueden cambiar para hoy o días que vienen.');
+    editor.innerHTML = '';
+    return;
+  }
+  if (!gp.agrupacion) { avisar(''); editor.innerHTML = ''; return; }
+  if (!gp.datos && !gp.cargando && !gp.error) { cargarGpGestorObs_(); return; }
+  if (gp.cargando) { avisar('Cargando los grupos de palets…', true); editor.innerHTML = ''; return; }
+  if (gp.error) { avisar('No se han podido cargar los grupos: ' + gp.error); editor.innerHTML = ''; return; }
+  if (gp.datos.bloqueo) { avisar(gp.datos.bloqueo); editor.innerHTML = ''; return; }
+  avisar('');
+  pintarEditorGpGestorObs_();
+}
+
+function pintarEditorGpGestorObs_() {
+  const gp = GESTOR_OBS.gp;
+  const datos = gp.datos;
+  const editor = document.getElementById('gestor-gp-editor');
+  const listaPrevia = editor.querySelector('.grupos2-lista');
+  const scrollPrevio = listaPrevia ? listaPrevia.scrollTop : 0;
+
+  const tiendaPorId = {};
+  (datos.tiendas || []).forEach(function (t) { tiendaPorId[t.id] = t; });
+  const enGrupo = {};
+  gp.grupos.forEach(function (g) {
+    g.tiendas.forEach(function (id) { enGrupo[id] = true; });
+    g.excs.forEach(function (id) { enGrupo[id] = true; });
+  });
+  const sinGrupo = (datos.tiendas || []).filter(function (t) { return !enGrupo[t.id]; });
+  if (gp.activo >= gp.grupos.length) gp.activo = gp.grupos.length - 1;
+
+  function chip(t, miembro) {
+    const etiqueta = t.tipo === 'normal' ? '' : (t.puntual ? 'puntual' : (t.doble ? 'doble salida' : 'cambio puntual'));
+    const titulo = t.tipo === 'normal' ? '' : (t.puntual ? 'Tienda puntual (solo este día)' : 'Entra este día por un cambio puntual');
+    return '<button type="button" class="grupos2-chip ' + (miembro ? 'miembro' : 'libre') + (etiqueta ? ' puntual' : '') + '" ' +
+      (miembro ? 'data-gp-quitar' : 'data-gp-anadir') + '="' + escapeAttr(t.id) + '"' +
+      ' title="' + escapeAttr((titulo ? titulo + '. ' : '') + (miembro ? 'Quitar del grupo' : '')) + '">' +
+      (miembro ? '' : '+ ') + escapeHtml(nombreTiendaGpGestorObs_(t)) +
+      (etiqueta ? ' <span class="grupos2-chip-puntual">' + escapeHtml(etiqueta) + '</span>' : '') +
+      (miembro ? '<span class="x">×</span>' : '') + '</button>';
+  }
+
+  const tarjetas = gp.grupos.map(function (g, idx) {
+    const miembros = g.tiendas.concat(g.excs).map(function (id) { return tiendaPorId[id]; }).filter(Boolean)
+      .sort(function (a, b) { return (datos.tiendas || []).indexOf(a) - (datos.tiendas || []).indexOf(b); });
+    const marcas = cambiosGrupoGpGestorObs_(g);
+    return '<div class="grupos2-card' + (idx === gp.activo ? ' activo' : '') + '" data-gp-card="' + idx + '">' +
+      '<div class="grupos2-card-cab">' +
+        '<span class="grupos2-radio" title="Grupo al que se añaden las tiendas"></span>' +
+        '<input type="text" class="grupos2-texto" data-gp-texto="' + idx + '" value="' + escapeAttr(g.texto) + '" placeholder="Texto del grupo (opcional)">' +
+        '<input type="text" class="grupos2-limite" inputmode="numeric" data-gp-limite="' + idx + '" value="' + escapeAttr(g.limite) + '" placeholder="Sin límite" title="Límite de palets del grupo">' +
+        '<label class="grupos2-tipo" title="Solo suma y muestra el total, sin avisar aunque se pase">' +
+          '<input type="checkbox" data-gp-tipo="' + idx + '"' + (g.tipo === 'total' ? ' checked' : '') + '>Solo informativo' +
+        '</label>' +
+        '<span class="grupos2-contador">' + miembros.length + '</span>' +
+        '<button type="button" class="modal-grupo-eliminar" data-gp-eliminar="' + idx + '" title="Quitar este grupo solo este día">' +
+          '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0-1 14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2L4 6"/></svg>' +
+        '</button>' +
+      '</div>' +
+      (marcas.length ? '<div class="gp-cambios">' + (g.origenId ? '<span class="gp-cambios-txt">Cambiado este día</span>' : '') +
+        marcas.map(function (m) { return '<span class="gp-marca">' + escapeHtml(m) + '</span>'; }).join('') + '</div>' : '') +
+      '<div class="grupos2-chips">' +
+        (miembros.length ? miembros.map(function (t) { return chip(t, true); }).join('')
+          : '<span class="grupos2-vacio">Sin tiendas: pulsa las de la derecha para añadirlas.</span>') +
+      '</div>' +
+    '</div>';
+  }).join('');
+
+  // Grupos de siempre que este día no están.
+  const usados = {};
+  gp.grupos.forEach(function (g) { if (g.origenId) usados[g.origenId] = true; });
+  const quitados = (datos.siempre || []).filter(function (s) { return !usados[s.id]; });
+  const gActivo = gp.grupos[gp.activo];
+
+  editor.innerHTML =
+    '<div class="gp-aviso-info">' +
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>' +
+      '<span><b>Solo para el ' + escapeHtml(formatearFechaLarga(GESTOR_OBS.fecha)) + '.</b> La plantilla de Rutas y tiendas no cambia: los demás días siguen con sus grupos de siempre.' +
+      (datos.puntual ? ' Este día ya tiene grupos puntuales: estás modificándolos.' : '') + '</span>' +
+    '</div>' +
+    '<div class="grupos2">' +
+      '<div class="grupos2-col">' +
+        '<div class="modal-orden-col-titulo">Grupos (' + gp.grupos.length + ')</div>' +
+        '<div class="grupos2-lista">' + (tarjetas || '<div class="festivos-item-vacio">Este día la agrupación no tiene grupos.</div>') + '</div>' +
+        (quitados.length ? '<div class="gp-quitados">Quitados este día: ' + quitados.map(function (q) {
+          return '<b>' + escapeHtml(q.texto) + (q.limite != null ? ' (' + q.limite + 'P)' : '') + '</b>';
+        }).join(', ') + '</div>' : '') +
+        '<button type="button" class="plantilla-anadir-notacarga" id="gestor-gp-anadir" style="margin-top:10px;">' +
+          '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>Añadir grupo</button>' +
+      '</div>' +
+      '<div class="grupos2-col">' +
+        '<div class="modal-orden-col-titulo">Tiendas sin grupo <span class="modal-orden-col-contador">(' + sinGrupo.length + ')</span></div>' +
+        '<div class="grupos2-pool">' +
+          (sinGrupo.length ? '<div class="grupos2-destino">' + (gActivo
+            ? 'Pulsa una tienda para añadirla a <b>' + escapeHtml(gActivo.texto.trim() || ('Grupo ' + (gp.activo + 1))) + '</b>'
+            : 'Crea o elige un grupo a la izquierda para poder añadirle tiendas') + '</div>' : '') +
+          '<div class="grupos2-chips">' +
+            (sinGrupo.length ? sinGrupo.map(function (t) { return chip(t, false); }).join('')
+              : '<span class="grupos2-vacio">Todas las tiendas de la agrupación están en algún grupo.</span>') +
+          '</div>' +
+        '</div>' +
+        '<button type="button" class="gp-volver" id="gestor-gp-volver" title="Deja los grupos como en Rutas y tiendas">' +
+          '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>' +
+          'Volver a los grupos de siempre</button>' +
+      '</div>' +
+    '</div>';
+
+  const listaNueva = editor.querySelector('.grupos2-lista');
+  if (listaNueva) listaNueva.scrollTop = scrollPrevio;
+  conectarEditorGpGestorObs_(editor);
+}
+
+function conectarEditorGpGestorObs_(editor) {
+  const gp = GESTOR_OBS.gp;
+  const repintar = function () { pintarEditorGpGestorObs_(); actualizarBotonGuardarGestor_(); };
+  function marcarActivo(idx) {
+    gp.activo = idx;
+    editor.querySelectorAll('[data-gp-card]').forEach(function (c) {
+      c.classList.toggle('activo', Number(c.getAttribute('data-gp-card')) === idx);
+    });
+    const destino = editor.querySelector('.grupos2-destino');
+    const g = gp.grupos[idx];
+    if (destino) {
+      destino.innerHTML = g
+        ? 'Pulsa una tienda para añadirla a <b>' + escapeHtml(g.texto.trim() || ('Grupo ' + (idx + 1))) + '</b>'
+        : 'Crea o elige un grupo a la izquierda para poder añadirle tiendas';
+    }
+  }
+  editor.querySelectorAll('[data-gp-card]').forEach(function (card) {
+    const idx = Number(card.getAttribute('data-gp-card'));
+    card.addEventListener('mousedown', function () { marcarActivo(idx); });
+    card.addEventListener('focusin', function () { marcarActivo(idx); });
+  });
+  editor.querySelectorAll('[data-gp-texto]').forEach(function (inp) {
+    inp.addEventListener('input', function () {
+      const ini = inp.selectionStart, fin = inp.selectionEnd;
+      inp.value = inp.value.toUpperCase();
+      inp.setSelectionRange(ini, fin);
+      gp.grupos[Number(inp.getAttribute('data-gp-texto'))].texto = inp.value;
+      marcarActivo(Number(inp.getAttribute('data-gp-texto')));
+      actualizarBotonGuardarGestor_();
+    });
+    inp.addEventListener('change', repintar); // al salir, refresca las marcas naranjas
+  });
+  editor.querySelectorAll('[data-gp-limite]').forEach(function (inp) {
+    inp.addEventListener('input', function () {
+      inp.value = inp.value.replace(/\D/g, '').slice(0, 3);
+      gp.grupos[Number(inp.getAttribute('data-gp-limite'))].limite = inp.value;
+      actualizarBotonGuardarGestor_();
+    });
+    inp.addEventListener('change', repintar);
+  });
+  editor.querySelectorAll('[data-gp-tipo]').forEach(function (chk) {
+    chk.addEventListener('change', function () {
+      gp.grupos[Number(chk.getAttribute('data-gp-tipo'))].tipo = chk.checked ? 'total' : '';
+      repintar();
+    });
+  });
+  editor.querySelectorAll('[data-gp-eliminar]').forEach(function (btn) {
+    btn.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      gp.grupos.splice(Number(btn.getAttribute('data-gp-eliminar')), 1);
+      if (gp.activo >= gp.grupos.length) gp.activo = gp.grupos.length - 1;
+      repintar();
+    });
+  });
+  editor.querySelectorAll('[data-gp-quitar]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const id = btn.getAttribute('data-gp-quitar');
+      gp.grupos.forEach(function (g) {
+        g.tiendas = g.tiendas.filter(function (x) { return x !== id; });
+        g.excs = g.excs.filter(function (x) { return x !== id; });
+      });
+      repintar();
+    });
+  });
+  editor.querySelectorAll('[data-gp-anadir]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const g = gp.grupos[gp.activo];
+      if (!g) { mostrarToast('Crea o elige primero un grupo', true); return; }
+      const id = btn.getAttribute('data-gp-anadir');
+      const t = (gp.datos.tiendas || []).filter(function (x) { return x.id === id; })[0];
+      if (!t) return;
+      if (t.tipo === 'normal') g.tiendas.push(id); else g.excs.push(id);
+      repintar();
+    });
+  });
+  const btnAnadir = editor.querySelector('#gestor-gp-anadir');
+  if (btnAnadir) btnAnadir.addEventListener('click', function () {
+    gp.grupos.push({ id: null, origenId: null, texto: '', limite: '', tipo: '', tiendas: [], excs: [] });
+    gp.activo = gp.grupos.length - 1;
+    repintar();
+    const inp = editor.querySelector('[data-gp-texto="' + gp.activo + '"]');
+    if (inp) inp.focus();
+  });
+  const btnVolver = editor.querySelector('#gestor-gp-volver');
+  if (btnVolver) btnVolver.addEventListener('click', function () {
+    // Deja los grupos como en Rutas y tiendas. Las tiendas puntuales y los
+    // cambios puntuales se quedan en el grupo de siempre del que salió el
+    // suyo (o sin grupo si estaban en uno nuevo).
+    const datos = gp.datos;
+    const excsPorOrigen = {};
+    gp.grupos.forEach(function (g) {
+      if (g.origenId) excsPorOrigen[g.origenId] = (excsPorOrigen[g.origenId] || []).concat(g.excs);
+    });
+    gp.grupos = (datos.siempre || []).map(function (s) {
+      return {
+        id: s.id, origenId: s.id, texto: s.texto || '', limite: s.limite != null ? String(s.limite) : '', tipo: s.tipo || '',
+        tiendas: (datos.tiendas || []).filter(function (t) { return t.tipo === 'normal' && t.grupoSiempre === s.id; }).map(function (t) { return t.id; }),
+        excs: excsPorOrigen[s.id] || []
+      };
+    }).filter(function (g) { return g.tiendas.length + g.excs.length > 0; });
+    gp.activo = gp.grupos.length ? 0 : -1;
+    repintar();
+    mostrarToast(datos.puntual ? 'Pulsa Guardar para volver a los grupos de siempre' : 'Grupos como los de siempre');
+  });
+}
+
+/** true si los grupos que hay en la ventana son los de siempre (sin cambios). */
+function gpIgualQueSiempreGestorObs_() {
+  const gp = GESTOR_OBS.gp;
+  const datos = gp.datos || {};
+  const siempre = (datos.siempre || []).filter(function (s) {
+    return (datos.tiendas || []).some(function (t) { return t.tipo === 'normal' && t.grupoSiempre === s.id; });
+  });
+  if (gp.grupos.length !== siempre.length) return false;
+  return gp.grupos.every(function (g) {
+    const s = siempre.filter(function (x) { return x.id === g.origenId; })[0];
+    if (!s) return false;
+    if (g.texto.trim().toUpperCase() !== (s.texto || '').trim().toUpperCase()) return false;
+    if (String(g.limite || '') !== (s.limite != null ? String(s.limite) : '')) return false;
+    if ((g.tipo || '') !== (s.tipo || '')) return false;
+    const deSiempre = (datos.tiendas || []).filter(function (t) { return t.tipo === 'normal' && t.grupoSiempre === s.id; }).map(function (t) { return t.id; });
+    return deSiempre.length === g.tiendas.length && deSiempre.every(function (id) { return g.tiendas.indexOf(id) !== -1; });
+  });
+}
+
+function guardarGpDesdeGestor_() {
+  const fecha = GESTOR_OBS.fecha;
+  const gp = GESTOR_OBS.gp || {};
+  if (!gpCompletoGestorObs_()) { mostrarToast('Cada grupo necesita al menos una tienda', true); return; }
+  const btnGuardar = document.getElementById('modal-confirm-btn');
+
+  // Sin cambios respecto a los de siempre: si ya tenía grupos puntuales se
+  // quitan (vuelve a los de siempre); si no, no hay nada que guardar.
+  const igual = gpIgualQueSiempreGestorObs_();
+  if (igual && !gp.datos.puntual) { mostrarToast('Los grupos son los de siempre: no hay nada que guardar', true); return; }
+
+  GESTOR_OBS.guardando = true;
+  if (btnGuardar) { btnGuardar.disabled = true; btnGuardar.textContent = 'Guardando…'; }
+  const llamada = igual
+    ? llamarApi_('quitarGruposPuntuales', [fecha, gp.agrupacion])
+    : llamarApi_('guardarGruposPuntuales', [fecha, gp.agrupacion, gp.grupos.map(function (g, i) {
+        // Texto opcional: vacío → «GRUPO n».
+        return { id: g.id || null, texto: g.texto.trim() || ('GRUPO ' + (i + 1)), limite: g.limite || '', tipo: g.tipo || '', tiendas: g.tiendas, excepciones: g.excs };
+      })]);
+  llamada
+    .then(function () {
+      cerrarModal();
+      mostrarToast(igual ? 'Vuelve a los grupos de siempre' : 'Grupos de palets guardados solo para ese día');
+      if (document.getElementById('calendar-body')) cargarCalendario();
+      if (fecha === ESTADO.fecha && document.getElementById('dia-contenido')) cargarConteoDia();
+      if (ESTADO.vista === 'administracion' && ESTADO_ADMIN.seccionActiva === 'festivos') cargarFestivos();
+    })
+    .catch(function (err) {
+      GESTOR_OBS.guardando = false;
+      if (btnGuardar) { btnGuardar.disabled = false; actualizarBotonGuardarGestor_(); }
+      mostrarErrorServidor(err);
+    });
+}
+
+function conectarControlesGpGestorObs_(wrap) {
+  wrap.querySelector('#gestor-gp-agrupacion').addEventListener('change', function (e) {
+    GESTOR_OBS.gp = nuevoEstadoGpGestorObs_(e.target.value || null);
+    pintarGpGestorObs_();
+    actualizarBotonGuardarGestor_();
+  });
 }
 
 /** Añade al caché local de "Gestión festivos" (FESTIVOS_ESTADO.datosCache)

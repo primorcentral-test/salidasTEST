@@ -112,15 +112,25 @@ function marcarRefrescoConteoRealizado_() {
   setTimeout(function () { el.classList.remove('recien-refrescado'); }, 900);
 }
 
+// Cada vez que desde esta pantalla se envía algo (previsión o definitivo)
+// sube este contador: un sondeo que se pidió ANTES trae datos de antes del
+// envío y, si llegara después, volvería a pintar el acceso rápido y la
+// agrupación como estaban. Ese sondeo se descarta y se pide otro.
+let CONTEO_REFRESCO_SERIE_ = 0;
+let CONTEO_REFRESCO_PENDIENTE_ = false;
+
 function refrescarConteoDiaEnVivo_() {
   if (CONTEO_REFRESCO_EN_VUELO_) return; // ya hay un sondeo en curso, no solapar
   const fechaDelSondeo = ESTADO.fecha;
+  const serieDelSondeo = CONTEO_REFRESCO_SERIE_;
   CONTEO_REFRESCO_EN_VUELO_ = true;
   llamarApi_('getConteoDia', [fechaDelSondeo])
     .then(function (data) {
       // Si mientras tanto el usuario cambió de fecha o de pantalla, esta
       // respuesta ya no vale: se descarta en silencio.
       if (ESTADO.vista !== 'conteos' || ESTADO.fecha !== fechaDelSondeo) return;
+      // Se pidió antes de un envío hecho aquí: trae datos viejos.
+      if (serieDelSondeo !== CONTEO_REFRESCO_SERIE_) { CONTEO_REFRESCO_PENDIENTE_ = true; return; }
       marcarRefrescoConteoRealizado_();
       aplicarRefrescoConteoDiaEnVivo_(data);
     })
@@ -128,7 +138,24 @@ function refrescarConteoDiaEnVivo_() {
       // Un fallo puntual del sondeo en segundo plano no debe interrumpir
       // a nadie con un error: se reintenta solo en el siguiente ciclo.
     })
-    .finally(function () { CONTEO_REFRESCO_EN_VUELO_ = false; });
+    .finally(function () {
+      CONTEO_REFRESCO_EN_VUELO_ = false;
+      if (CONTEO_REFRESCO_PENDIENTE_) {
+        CONTEO_REFRESCO_PENDIENTE_ = false;
+        if (ESTADO.vista === 'conteos') refrescarConteoDiaEnVivo_();
+      }
+    });
+}
+
+/** Justo después de enviar una previsión o un definitivo: vuelve a pedir el
+ *  día al servidor para que el acceso rápido, los contadores de la franja
+ *  y el resto de agrupaciones queden al día sin esperar al siguiente
+ *  sondeo ni tener que volver a entrar en Conteos Diarios. */
+function refrescarConteoDiaTrasEnvio_() {
+  CONTEO_REFRESCO_SERIE_++;
+  if (ESTADO.vista !== 'conteos') return;
+  if (CONTEO_REFRESCO_EN_VUELO_) { CONTEO_REFRESCO_PENDIENTE_ = true; return; }
+  refrescarConteoDiaEnVivo_();
 }
 
 function aplicarRefrescoConteoDiaEnVivo_(data) {
@@ -138,6 +165,7 @@ function aplicarRefrescoConteoDiaEnVivo_(data) {
   // esos contadores/puntos de estado siempre al día.
   renderResumenDia(data);
   renderMenuRapido(data);
+  pintarSubbarraConteo_(data);
 
   if (data.bloqueada || !data.dia || !data.secciones || !data.secciones.length) return;
 
@@ -167,6 +195,7 @@ function renderContenidoDia(data) {
   const topbarFecha = document.getElementById('topbar-fecha');
   if (topbarFecha) topbarFecha.textContent = fechaLarga;
   pintarEtiquetaConteoEspecial_(data);
+  pintarSubbarraConteo_(data);
 
   if (data.bloqueada) {
     const msg = document.createElement('div');
@@ -221,6 +250,7 @@ function renderContenidoDia(data) {
   cont.innerHTML = '';
   cont.appendChild(wrap);
 
+  // «+» de Observaciones importantes: añadir una observación (del día o de agrupación).
   document.getElementById('btn-nota-dia').onclick = function () {
     abrirModalAnadirObservacionDia_(data);
   };
@@ -258,6 +288,30 @@ function tituloEstadoMenuRapido_(seccion) {
     case 'estado-progreso': return 'En progreso';
     default: return 'Sin empezar';
   }
+}
+
+/** Conteo bloqueado por la carga (carga ajustada o previsión enviada que
+ *  un administrador no ha desbloqueado): misma regla que el candado de la
+ *  cabecera de la agrupación (hayCargaAjustada_ en conteos-panel.js). */
+function cargaBloqueadaMenuRapido_(seccion) {
+  const c = seccion.carga;
+  return !!(c && c.origen !== 'definitivo' && seccion.estado !== 'enviado' && Array.isArray(c.lista) && !c.desbloqueada);
+}
+
+const SVG_CANDADO_MENU_RAPIDO_ = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+/** Punto de estado de "Acceso rápido a agrupación": con el conteo
+ *  bloqueado pasa a ser un candado, del mismo color que tendría el punto. */
+function pintarPuntoMenuRapido_(item, seccion) {
+  const dot = item.querySelector('.dot');
+  if (!dot) return;
+  const bloqueada = cargaBloqueadaMenuRapido_(seccion);
+  if (dot.classList.contains('candado') !== bloqueada) {
+    dot.classList.toggle('candado', bloqueada);
+    dot.innerHTML = bloqueada ? SVG_CANDADO_MENU_RAPIDO_ : '';
+  }
+  dot.title = tituloEstadoMenuRapido_(seccion) +
+    (bloqueada ? ' · Conteo bloqueado (' + (seccion.carga.origen === 'prevision' ? 'previsión enviada' : 'carga ajustada') + ')' : '');
 }
 
 let MENU_RAPIDO_ESTADO = { secciones: [], filtro: '', texto: '' };
@@ -307,9 +361,10 @@ function pintarMenuRapido_() {
     btn.className = 'menu-rapido-item ' + claseEstadoMenuRapido_(seccion);
     btn.setAttribute('data-seccion-key', seccion.nombre);
     btn.innerHTML =
-      '<span class="dot" title="' + escapeAttr(tituloEstadoMenuRapido_(seccion)) + '"></span>' +
+      '<span class="dot"></span>' +
       '<span class="titulo">' + escapeHtml(titulo) + '</span>' +
       '<span class="count">' + seccion.tiendas.filter(function (t) { return !t.salePorExcepcion; }).length + '</span>';
+    pintarPuntoMenuRapido_(btn, seccion);
     btn.onclick = function () { irASeccion(seccion.nombre); };
     body.appendChild(btn);
   });
@@ -327,8 +382,7 @@ function actualizarMenuRapidoItem_(seccion) {
   if (!item) return;
   item.classList.remove('estado-pendiente', 'estado-progreso', 'estado-prevision', 'estado-enviado');
   item.classList.add(claseEstadoMenuRapido_(seccion));
-  const dot = item.querySelector('.dot');
-  if (dot) dot.title = tituloEstadoMenuRapido_(seccion);
+  pintarPuntoMenuRapido_(item, seccion);
 }
 
 function crearNotaChip(n) {

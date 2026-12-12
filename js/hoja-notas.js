@@ -18,8 +18,8 @@
  *  - Festivos: columnas con el horario de cada tienda ese día; se quitan
  *    solas al pasar la fecha.
  *
- * Ver: cualquier usuario con sesión. Editar: permiso "hoja_notas"
- * (los administradores siempre). */
+ * Ver: permiso "hoja_notas_ver" (o el de editar). Editar: permiso
+ * "hoja_notas" (los administradores siempre pueden las dos cosas). */
 
 const HN_DIAS = [
   { id: 'LUNES', corto: 'LUN', largo: 'Lunes' },
@@ -31,7 +31,7 @@ const HN_DIAS = [
 ];
 const HN_NAVES = ['GAITE', 'PTA'];
 
-let HN = { dia: null, nave: null, datos: null, editar: false, filtro: '', peticion: 0, latido: null, bloqueoDe: null, vigia: null };
+let HN = { dia: null, nave: null, datos: null, editar: false, verOcultas: false, filtro: '', peticion: 0, latido: null, bloqueoDe: null, vigia: null };
 
 /* ---------------- BLOQUEO DE EDICIÓN ----------------
  * Solo una persona puede editar a la vez cada hoja (día + nave). Al pulsar
@@ -70,6 +70,7 @@ function hnSalirEdicion_() {
   const de = HN.bloqueoDe;
   HN.bloqueoDe = null;
   HN.editar = false;
+  HN.verOcultas = false;
   if (de) hnBloqueo_('soltar', de.dia, de.nave).catch(function () { /* caduca solo */ });
 }
 
@@ -153,6 +154,165 @@ function hnAccion_(accion, datos) {
   return hnRpc_('hoja_notas_accion', { p_accion: accion, p_datos: datos || {} });
 }
 
+/* ---------------- COLORES DE SECCIÓN ----------------
+ * color null = automático (verde si el nombre lleva ADELANTO), 'ninguno' =
+ * sin color a propósito, o uno de la lista. */
+const HN_COLORES = [
+  { id: 'verde', nombre: 'Verde' },
+  { id: 'amarillo', nombre: 'Amarillo' },
+  { id: 'naranja', nombre: 'Naranja' },
+  { id: 'rojo', nombre: 'Rojo' },
+  { id: 'azul', nombre: 'Azul' },
+  { id: 'morado', nombre: 'Morado' },
+  { id: 'gris', nombre: 'Gris' }
+];
+
+function hnColorAuto_(nombre) {
+  return /ADELANT/i.test(nombre || '') ? 'verde' : '';
+}
+/** Color con el que se pinta la sección ('' = el gris de siempre). */
+function hnColorDe_(sec) {
+  if (!sec) return '';
+  if (sec.color === 'ninguno') return '';
+  return sec.color || hnColorAuto_(sec.nombre);
+}
+
+/* ---------------- APLICAR EN OTRAS HOJAS ----------------
+ * Al cambiar algo de una tienda o una sección se pregunta si se quiere
+ * cambiar también en otros días y en la otra nave. Solo se ofrecen las
+ * hojas donde está esa misma tienda (o una sección con el mismo nombre). */
+
+function hnClaveHoja_(dia, nave) { return dia + '|' + nave; }
+
+/** Hojas (sin la actual) donde está la tienda `num`. */
+function hnHojasConTienda_(num) {
+  const m = (HN.datos && HN.datos.presenciaTiendas) || {};
+  const actual = hnClaveHoja_(HN.dia, HN.nave);
+  return (m[num] || []).filter(function (k) { return k !== actual; });
+}
+/** Hojas (sin la actual) con una sección que se llama `nombre`. */
+function hnHojasConSeccion_(nombre) {
+  const m = (HN.datos && HN.datos.presenciaSecciones) || {};
+  const actual = hnClaveHoja_(HN.dia, HN.nave);
+  return (m[String(nombre || '').trim().toUpperCase()] || []).filter(function (k) { return k !== actual; });
+}
+/** Todas las hojas menos la actual. */
+function hnOtrasHojas_() {
+  const res = [];
+  HN_NAVES.forEach(function (n) {
+    HN_DIAS.forEach(function (d) { if (!(d.id === HN.dia && n === HN.nave)) res.push(hnClaveHoja_(d.id, n)); });
+  });
+  return res;
+}
+
+/** Pregunta, dentro del modal abierto, en qué otras hojas aplicar el
+ *  cambio. Oculta (sin borrar) lo que había en el modal; "Volver" lo
+ *  devuelve tal cual. opts: { titulo, texto (html), elegibles: ['DIA|NAVE'],
+ *  noElegibleTxt, botonSolo, botonVarias, peligro, onElegir(lista) }.
+ *  lista = [{ dia, nave }] (vacía = solo esta hoja). */
+function hnPreguntarHojas_(opts) {
+  const custom = document.getElementById('modal-custom');
+  const acciones = document.getElementById('modal-actions');
+  const titulo = document.getElementById('modal-title');
+  const tituloAntes = titulo.textContent;
+  const ocultos = [];
+  Array.prototype.forEach.call(custom.children, function (el) { if (el.style.display !== 'none') { ocultos.push(el); el.style.display = 'none'; } });
+  Array.prototype.forEach.call(acciones.children, function (el) { if (el.style.display !== 'none') { ocultos.push(el); el.style.display = 'none'; } });
+  if (opts.titulo) titulo.textContent = opts.titulo;
+
+  const elegibles = opts.elegibles || [];
+  const panel = document.createElement('div');
+  panel.className = 'hn-paso-hojas';
+  panel.innerHTML =
+    '<div class="hn-paso-texto">' + opts.texto + '</div>' +
+    '<div class="hn-paso-rapidos">' +
+      '<button type="button" class="hn-chip" data-rapido="nave">' + escapeHtml(HN.nave) + ' · todos los días</button>' +
+      '<button type="button" class="hn-chip" data-rapido="ambas">Ambas naves · todos los días</button>' +
+      '<button type="button" class="hn-chip hn-chip-suave" data-rapido="ninguna">Desmarcar</button>' +
+    '</div>' +
+    '<div class="hn-paso-rejilla">' +
+      HN_NAVES.map(function (n) {
+        return '<div class="hn-paso-fila"><b>' + n + '</b>' +
+          HN_DIAS.map(function (d) {
+            const k = hnClaveHoja_(d.id, n);
+            if (d.id === HN.dia && n === HN.nave) {
+              return '<label class="hn-paso-dia actual" title="La hoja que estás editando"><input type="checkbox" checked disabled>' + d.corto + '</label>';
+            }
+            const ok = elegibles.indexOf(k) !== -1;
+            return '<label class="hn-paso-dia' + (ok ? '' : ' no') + '"' + (ok ? '' : ' title="' + escapeAttr(opts.noElegibleTxt || 'No está en esa hoja') + '"') + '>' +
+              '<input type="checkbox" data-hoja="' + k + '"' + (ok ? '' : ' disabled') + '>' + d.corto + '</label>';
+          }).join('') + '</div>';
+      }).join('') +
+    '</div>' +
+    '<div class="hn-paso-leyenda"><span class="hn-paso-dia actual"><input type="checkbox" checked disabled>esta hoja</span>' +
+      '<span class="hn-paso-dia no"><input type="checkbox" disabled>' + escapeHtml(opts.noElegibleTxt || 'no está en esa hoja') + '</span></div>';
+  custom.appendChild(panel);
+
+  const bVolver = document.createElement('button');
+  bVolver.className = 'modal-cancel'; bVolver.textContent = 'Volver';
+  const bSolo = document.createElement('button');
+  bSolo.className = 'modal-cancel hn-paso-solo'; bSolo.textContent = opts.botonSolo || 'Solo en esta hoja';
+  const bVarias = document.createElement('button');
+  bVarias.className = 'modal-confirm' + (opts.peligro ? ' danger' : '');
+  acciones.appendChild(bVolver); acciones.appendChild(bSolo); acciones.appendChild(bVarias);
+
+  const cajas = panel.querySelectorAll('input[data-hoja]');
+  const marcadas = function () {
+    const res = [];
+    cajas.forEach(function (c) { if (c.checked) { const p = c.dataset.hoja.split('|'); res.push({ dia: p[0], nave: p[1] }); } });
+    return res;
+  };
+  const refrescar = function () {
+    const n = marcadas().length;
+    bVarias.disabled = !n;
+    bVarias.textContent = (opts.botonVarias || 'Aplicar también en') + (n ? ' ' + n + (n === 1 ? ' hoja más' : ' hojas más') : '…');
+  };
+  cajas.forEach(function (c) { c.addEventListener('change', refrescar); });
+  panel.querySelectorAll('[data-rapido]').forEach(function (b) {
+    b.onclick = function () {
+      const modo = b.dataset.rapido;
+      cajas.forEach(function (c) {
+        if (c.disabled) return;
+        c.checked = modo === 'ambas' || (modo === 'nave' && c.dataset.hoja.split('|')[1] === HN.nave);
+      });
+      refrescar();
+    };
+  });
+  refrescar();
+
+  const quitarPanel = function () {
+    panel.remove(); bVolver.remove(); bSolo.remove(); bVarias.remove();
+    titulo.textContent = tituloAntes;
+    ocultos.forEach(function (el) { el.style.display = ''; });
+  };
+  bVolver.onclick = quitarPanel;
+  const elegir = function (lista, btn) {
+    bVolver.disabled = bSolo.disabled = bVarias.disabled = true;
+    btn.textContent = 'Guardando…';
+    // Si algo falla, se vuelve al formulario con el error a la vista.
+    opts.onElegir(lista, function (err) {
+      quitarPanel();
+      if (err) hnErrorModal_(err);
+    });
+  };
+  bSolo.onclick = function () { elegir([], bSolo); };
+  bVarias.onclick = function () { elegir(marcadas(), bVarias); };
+}
+
+/** Mensaje tras guardar con "aplicar en otras hojas". */
+function hnAvisoResultado_(base, r) {
+  let msg = base;
+  if (r && r.anadidasOtras) msg += ' (y en ' + r.anadidasOtras + (r.anadidasOtras === 1 ? ' hoja más' : ' hojas más') + ')';
+  mostrarToast(msg);
+  const bloq = (r && r.bloqueadas) || [];
+  if (bloq.length) {
+    appConfirm('No se ha cambiado en todas',
+      'Estas hojas las estaba editando otra persona y no se han tocado: ' +
+      bloq.map(function (b) { return b.nave + ' · ' + hnDiaLargo_(b.dia) + (b.por ? ' (' + b.por + ')' : ''); }).join(', ') +
+      '. Cámbialas cuando terminen.', function () {});
+  }
+}
+
 /* ---------------- PANTALLA ---------------- */
 
 function renderAlmacenHojaNotas() {
@@ -175,6 +335,9 @@ function renderAlmacenHojaNotas() {
           '<button type="button" class="hn-btn hn-solo-editor" id="hn-btn-festivos" title="Columnas de festivos (horario de las tiendas ese día)">' +
             '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>' +
             'Festivos</button>' +
+          '<button type="button" class="hn-btn hn-solo-editor" id="hn-btn-ocultas" title="Las tiendas y secciones marcadas como «no sale» (y las dadas de baja)">' +
+            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>' +
+            '<span>Ver tiendas ocultas</span></button>' +
           '<button type="button" class="hn-btn hn-solo-editor" id="hn-btn-copiar" title="Sustituir esta hoja por una copia de otra">' +
             '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>' +
             'Copiar de otra hoja</button>' +
@@ -214,6 +377,10 @@ function renderAlmacenHojaNotas() {
   };
   document.getElementById('hn-btn-festivos').onclick = hnModalFestivos_;
   document.getElementById('hn-btn-copiar').onclick = hnModalCopiar_;
+  document.getElementById('hn-btn-ocultas').onclick = function () {
+    HN.verOcultas = !HN.verOcultas;
+    hnPintar_();
+  };
 
   let temporizador = null;
   document.getElementById('hn-buscar').addEventListener('input', function (e) {
@@ -262,6 +429,15 @@ function hnPintar_() {
   }
   const btnEditar = document.getElementById('hn-btn-editar');
   if (btnEditar) btnEditar.querySelector('span').textContent = HN.editar ? 'Terminar de editar' : 'Editar';
+  const btnOcultas = document.getElementById('hn-btn-ocultas');
+  if (btnOcultas) {
+    const n = hnContarOcultas_();
+    btnOcultas.querySelector('span').textContent = HN.verOcultas
+      ? 'Esconder ocultas'
+      : 'Ver tiendas ocultas' + (n ? ' (' + n + ')' : '');
+    btnOcultas.classList.toggle('activo', HN.verOcultas);
+    btnOcultas.disabled = !n && !HN.verOcultas;
+  }
 
   const sub = document.getElementById('hn-sub');
   if (sub) {
@@ -273,6 +449,20 @@ function hnPintar_() {
   }
   hnPintarAvisos_();
   hnPintarHoja_();
+}
+
+/** Tiendas y secciones que no salen en la hoja ("no sale" o dadas de baja). */
+function hnContarOcultas_() {
+  let n = 0;
+  (HN.datos && HN.datos.secciones || []).forEach(function (s) {
+    if (!s.activa) n++;
+    (s.lineas || []).forEach(function (l) { if (!s.activa || !l.activa || l.baja) n++; });
+  });
+  return n;
+}
+/** ¿Se pintan las ocultas? Solo en modo editar y con «Ver tiendas ocultas». */
+function hnMostrarOcultas_() {
+  return HN.editar && HN.verOcultas;
 }
 
 function hnFechaHora_(iso) {
@@ -398,13 +588,16 @@ function hnTablaHtml_(datos, opts) {
       (editar ? '<th></th>' : '') +
     '</tr></thead>';
 
+  // Lo que no sale ("no sale" o dada de baja) solo se ve en modo editar
+  // y pulsando «Ver tiendas ocultas».
+  const verOcultas = editar && !!opts.verOcultas;
   let pintadas = 0;
   (datos.secciones || []).forEach(function (sec, iSec) {
-    if (!sec.activa && !editar) return;
+    if (!sec.activa && !verOcultas) return;
     const lineasTodas = sec.lineas || [];
     const nombreSecCoincide = opts.filtro && (sec.nombre || '').toLowerCase().indexOf(opts.filtro) !== -1;
     const lineas = lineasTodas.filter(function (l) {
-      if (!editar && (!l.activa || l.baja)) return false;
+      if (!verOcultas && (!l.activa || l.baja)) return false;
       return nombreSecCoincide || hnLineaCoincide_(l, sec, opts.filtro);
     });
     if (opts.filtro && !lineas.length && !nombreSecCoincide) return;
@@ -413,12 +606,13 @@ function hnTablaHtml_(datos, opts) {
     if (!editar && !esBloque && !lineas.length) return;
     pintadas++;
 
-    html += '<tbody class="hn-sec' + (sec.activa ? '' : ' hn-oculta') + (esBloque ? ' hn-sec-bloque' : '') + '" data-seccion="' + sec.id + '">';
+    const color = hnColorDe_(sec);
+    html += '<tbody class="hn-sec' + (sec.activa ? '' : ' hn-oculta') + (esBloque ? ' hn-sec-bloque' : '') + (color ? ' hn-color-' + color : '') + '" data-seccion="' + sec.id + '">';
     if (esBloque) {
       html += '<tr class="hn-fila-bloque"><td colspan="' + (nCols - (editar ? 1 : 0)) + '">' +
         hnTextoSeccion_(sec) + '</td>' + (editar ? '<td class="hn-acc">' + hnAccSeccionHtml_(iSec) + '</td>' : '') + '</tr>';
     } else {
-      html += '<tr class="hn-fila-sec"><td colspan="' + (nCols - 3 - (editar ? 1 : 0)) + '">' + hnTextoSeccion_(sec) + '</td>' +
+      html += '<tr class="hn-fila-sec"><td colspan="' + (nCols - 3 - (editar ? 1 : 0)) + '"><div class="hn-sec-caja">' + hnTextoSeccion_(sec) + '</div></td>' +
         (sec.casillas ? '<td class="hn-x">1</td><td class="hn-x">2</td><td class="hn-x">3</td>' : '<td></td><td></td><td></td>') +
         (editar ? '<td class="hn-acc">' + hnAccSeccionHtml_(iSec) + '</td>' : '') +
         '</tr>';
@@ -442,8 +636,12 @@ function hnTablaHtml_(datos, opts) {
 
 function hnTextoSeccion_(sec) {
   return '<span class="hn-sec-nombre">' + escapeHtml(sec.nombre || '(sin nombre)') + '</span>' +
-    (sec.instruccion ? '<span class="hn-sec-instr">' + escapeHtml(sec.instruccion) + '</span>' : '') +
-    (sec.nota ? '<span class="hn-sec-nota">' + escapeHtml(sec.nota) + '</span>' : '') +
+    ((sec.instruccion || sec.nota)
+      ? '<span class="hn-sec-der">' +
+          (sec.instruccion ? '<span class="hn-sec-instr">' + escapeHtml(sec.instruccion) + '</span>' : '') +
+          (sec.nota ? '<span class="hn-sec-nota">' + escapeHtml(sec.nota) + '</span>' : '') +
+        '</span>'
+      : '') +
     (sec.activa ? '' : '<span class="hn-badge hn-badge-oculta">no sale</span>');
 }
 
@@ -476,26 +674,30 @@ function hnFilasLineaHtml_(l, fest, editar, iLin, nLin) {
           html += '<td class="hn-fest' + (v === 'CIERRE' ? ' hn-fest-cierre' : '') + '">' + escapeHtml(v) + '</td>';
         }
       });
+      // Colores como en el Excel: DOM verde si abre (SI/OC...) y
+      // anaranjado si está vacío; la "C" en rojo.
       html +=
-        '<td class="hn-c">' + escapeHtml(l.grupoNotas || '') + '</td>' +
-        '<td class="hn-c">' + escapeHtml(l.dom || '') + '</td>' +
-        '<td class="hn-c">' + escapeHtml(l.grupo || '') + '</td>' +
-        '<td class="hn-c">' + escapeHtml(l.grupo2 || '') + '</td>' +
+        '<td class="hn-c hn-ab">' + escapeHtml(l.grupoNotas || '') + '</td>' +
+        '<td class="hn-c hn-dom' + (l.dom ? ' hn-dom-si' : ' hn-dom-vacio') + '">' + escapeHtml(l.dom || '') + '</td>' +
+        '<td class="hn-c hn-grupo">' + escapeHtml(l.grupo || '') + '</td>' +
+        '<td class="hn-c hn-g2' + (l.grupo2 ? ' hn-lleno' : '') + '">' + escapeHtml(l.grupo2 || '') + '</td>' +
         '<td class="hn-tienda">' + escapeHtml(l.nombre || '') +
           (l.baja ? ' <span class="hn-badge hn-badge-baja">dada de baja</span>' : '') +
           (!l.activa ? ' <span class="hn-badge hn-badge-oculta">no sale</span>' : '') +
         '</td>' +
-        '<td class="hn-c">' + hnHora_(l.transito) + '</td>' +
-        '<td class="hn-c">' + escapeHtml(l.agencia || '') + '</td>' +
-        '<td>' + escapeHtml(l.poblacion || '') + '</td>';
+        '<td class="hn-c hn-hora">' + hnHora_(l.transito) + '</td>' +
+        '<td class="hn-c hn-age">' + escapeHtml(l.agencia || '') + '</td>' +
+        '<td class="hn-pob">' + escapeHtml(l.poblacion || '') + '</td>';
     } else {
       html += fest.map(function () { return '<td class="hn-fest"></td>'; }).join('') +
-        '<td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>';
+        '<td class="hn-ab"></td><td class="hn-dom"></td><td class="hn-grupo"></td><td class="hn-g2"></td><td class="hn-tienda"></td><td class="hn-hora"></td><td class="hn-age"></td><td class="hn-pob"></td>';
     }
+    // Color del renglón (opcional): pinta sus casillas de planta, refuerzo y observación.
+    const rc = f.color ? ' hn-rc hn-rc-' + f.color : '';
     html +=
-      '<td>' + escapeHtml(f.planta || '') + '</td>' +
-      '<td class="hn-ref">' + escapeHtml(f.ref || '') + '</td>' +
-      '<td class="hn-obs">' + escapeHtml(f.obs || '') + '</td>' +
+      '<td class="hn-planta' + (f.planta ? ' hn-lleno' : '') + rc + '">' + escapeHtml(f.planta || '') + '</td>' +
+      '<td class="hn-ref' + (f.ref ? ' hn-lleno' : '') + rc + '">' + escapeHtml(f.ref || '') + '</td>' +
+      '<td class="hn-obs' + (f.obs ? ' hn-lleno' : '') + rc + '">' + escapeHtml(f.obs || '') + '</td>' +
       '<td class="hn-x"></td><td class="hn-x"></td><td class="hn-x"></td>';
     if (editar) {
       html += '<td class="hn-acc">' + (i === 0
@@ -514,11 +716,27 @@ function hnPintarHoja_() {
   const cont = document.getElementById('hn-hoja');
   if (!cont || !HN.datos) return;
   cont.innerHTML =
-    (HN.editar ? '<div class="hn-ayuda-editar">Pulsa una tienda para editarla. Las flechas cambian el orden; el lápiz de cada sección la edita y el + añade una sección debajo. Los horarios de festivo se escriben directamente en su casilla.</div>' : '') +
-    '<div class="hn-scroll">' + hnTablaHtml_(HN.datos, { editar: HN.editar, filtro: HN.filtro }) + '</div>' +
+    (HN.editar ? '<div class="hn-ayuda-editar">Pulsa una tienda para editarla. Las flechas cambian el orden; el lápiz de cada sección la edita (también su color) y el + añade una sección debajo. Al guardar un cambio te pregunto si lo quieres también en otros días o en la otra nave. Los horarios de festivo se escriben directamente en su casilla.</div>' : '') +
+    '<div class="hn-scroll">' + hnTablaHtml_(HN.datos, { editar: HN.editar, verOcultas: hnMostrarOcultas_(), filtro: HN.filtro }) + '</div>' +
     (HN.editar ? '<div class="hn-pie-editar"><button type="button" class="hn-link" data-nueva-seccion="1">+ Añadir sección al final</button></div>' : '');
   if (HN.editar) hnVincularEdicion_(cont);
+  hnAjustarAltoScroll_();
 }
+
+/* El scroll va dentro de la tabla (no en toda la página), con la cabecera
+ * TIENDA / HORA / AGE... siempre fija arriba: la caja de la tabla ocupa lo
+ * que queda de pantalla por debajo de ella. */
+function hnAjustarAltoScroll_() {
+  const sc = document.querySelector('#hn-hoja .hn-scroll');
+  if (!sc) return;
+  const top = sc.getBoundingClientRect().top + window.scrollY;
+  const pie = document.querySelector('#hn-hoja .hn-pie-editar');
+  const reservado = (pie ? pie.offsetHeight + 12 : 0) + 18;
+  sc.style.maxHeight = Math.max(260, window.innerHeight - top - reservado) + 'px';
+}
+window.addEventListener('resize', function () {
+  if (ESTADO && ESTADO.vista === 'almacen') hnAjustarAltoScroll_();
+});
 
 /* ---------------- EDICIÓN EN LA TABLA ---------------- */
 
@@ -597,7 +815,12 @@ function hnMoverLinea_(lineaId, dir) {
   if (!r) return;
   const lista = r.seccion.lineas;
   const i = lista.indexOf(r.linea);
-  const j = i + dir;
+  let j = i + dir;
+  // Con las ocultas escondidas, se salta por encima de ellas (si no, la
+  // flecha parecería no hacer nada).
+  if (!hnMostrarOcultas_()) {
+    while (j >= 0 && j < lista.length && (!lista[j].activa || lista[j].baja)) j += dir;
+  }
   if (j < 0 || j >= lista.length) return;
   lista.splice(i, 1);
   lista.splice(j, 0, r.linea);
@@ -608,7 +831,10 @@ function hnMoverLinea_(lineaId, dir) {
 
 function hnMoverSeccion_(i, dir) {
   const secs = HN.datos.secciones;
-  const j = i + dir;
+  let j = i + dir;
+  if (!hnMostrarOcultas_()) {
+    while (j >= 0 && j < secs.length && !secs[j].activa) j += dir;
+  }
   if (j < 0 || j >= secs.length) return;
   const s = secs.splice(i, 1)[0];
   secs.splice(j, 0, s);
@@ -730,7 +956,6 @@ function hnModalLinea_(seccionId, linea, numInicial) {
       '<button type="button" class="hn-link" id="hn-l-fila-mas">+ Añadir renglón</button>' +
       (nueva ? '<span class="modal-campo-ayuda">Si lo dejas vacío, se copian los que ya tenga la tienda en otra hoja.</span>' : '') +
     '</div>' +
-    '<label class="hn-check"><input type="checkbox" id="hn-l-todas"><span>Poner estas plantas, refuerzos y observaciones en esta tienda en <b>todas</b> las hojas</span></label>' +
     (fest.length && !nueva
       ? '<div class="hn-subtitulo">Horario festivo</div><div class="hn-fila-4">' +
           fest.map(function (fe) {
@@ -751,9 +976,11 @@ function hnModalLinea_(seccionId, linea, numInicial) {
           '<button type="button" class="hn-link" id="hn-l-marcar-todas">Marcar todas</button>' +
         '</div>'
       : '<div class="hn-quitar">' +
-          '<button type="button" class="hn-link hn-link-peligro" id="hn-l-quitar">Quitar de esta hoja</button>' +
-          (l.num ? '<button type="button" class="hn-link hn-link-peligro" id="hn-l-quitar-todas">Quitar de todas las hojas</button>' : '') +
-        '</div>');
+          '<button type="button" class="hn-link hn-link-peligro" id="hn-l-quitar">Quitar tienda…</button>' +
+        '</div>' +
+        (l.num && hnHojasConTienda_(l.num).length
+          ? '<p class="modal-campo-ayuda hn-l-ayuda-otras">Esta tienda está también en otras ' + hnHojasConTienda_(l.num).length + ' hojas: al guardar te preguntaré si quieres cambiarlo también allí.</p>'
+          : ''));
 
   hnAbrirModal_(nueva ? 'Añadir tienda' : 'Editar tienda', cuerpo,
     '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
@@ -767,13 +994,35 @@ function hnModalLinea_(seccionId, linea, numInicial) {
   const pintarFila = function (f) {
     const div = document.createElement('div');
     div.className = 'hn-filas-ed-fila';
+    div.dataset.color = f.color || '';
     div.innerHTML =
       '<input type="text" class="hn-f-planta" placeholder="Planta" maxlength="40" value="' + escapeAttr(f.planta || '') + '">' +
       '<input type="text" class="hn-f-ref" placeholder="Refuerzo" maxlength="80" value="' + escapeAttr(f.ref || '') + '">' +
       '<input type="text" class="hn-f-obs" placeholder="Observación" maxlength="120" value="' + escapeAttr(f.obs || '') + '">' +
-      '<button type="button" title="Quitar renglón">×</button>';
+      '<button type="button" class="hn-f-color" title="Color del renglón"></button>' +
+      '<button type="button" class="hn-f-quitar" title="Quitar renglón">×</button>' +
+      // Paleta del color del renglón (se abre con el botón de color)
+      '<div class="hn-f-paleta" style="display:none">' +
+        '<button type="button" class="hn-color-op hn-color-ninguno" data-color="">Sin color</button>' +
+        HN_COLORES.map(function (c) {
+          return '<button type="button" class="hn-color-op hn-muestra-' + c.id + '" data-color="' + c.id + '">' + c.nombre + '</button>';
+        }).join('') +
+      '</div>';
     div.querySelectorAll('input').forEach(hnInputMayus_);
-    div.querySelector('button').onclick = function () { div.remove(); };
+    const btnColor = div.querySelector('.hn-f-color');
+    const paleta = div.querySelector('.hn-f-paleta');
+    const pintarColor = function () {
+      const c = div.dataset.color;
+      btnColor.className = 'hn-f-color' + (c ? ' hn-muestra-' + c : '');
+      btnColor.title = 'Color del renglón: ' + (c ? (HN_COLORES.find(function (x) { return x.id === c; }) || {}).nombre : 'sin color');
+      paleta.querySelectorAll('.hn-color-op').forEach(function (b) { b.classList.toggle('activo', b.dataset.color === c); });
+    };
+    btnColor.onclick = function () { paleta.style.display = paleta.style.display === 'none' ? '' : 'none'; };
+    paleta.querySelectorAll('.hn-color-op').forEach(function (b) {
+      b.onclick = function () { div.dataset.color = b.dataset.color; pintarColor(); paleta.style.display = 'none'; };
+    });
+    pintarColor();
+    div.querySelector('.hn-f-quitar').onclick = function () { div.remove(); };
     contFilas.appendChild(div);
   };
   (l.filas || []).forEach(pintarFila);
@@ -816,26 +1065,40 @@ function hnModalLinea_(seccionId, linea, numInicial) {
       if (f.planta) limpio.planta = f.planta;
       if (f.ref) limpio.ref = f.ref;
       if (f.obs) limpio.obs = f.obs;
-      if (Object.keys(limpio).length) res.push(limpio);
+      if (Object.keys(limpio).length) {
+        if (div.dataset.color) limpio.color = div.dataset.color;
+        res.push(limpio);
+      }
     });
     return res;
   };
 
-  // Quitar
-  const quitar = function (todas) {
-    const msg = todas
-      ? 'Se quitará ' + l.nombre + ' de TODAS las hojas de notas (GAITE y PTA, todos los días).'
-      : 'Se quitará ' + l.nombre + ' de la hoja de ' + HN.nave + ' · ' + hnDiaLargo_(HN.dia) + '.';
-    appConfirm('Quitar tienda', msg, function () {
-      hnAccion_('linea_eliminar', { id: l.id, todas: !!todas })
-        .then(function () { mostrarToast('Tienda quitada'); hnCargar_(true); })
-        .catch(mostrarErrorServidor);
-    }, true);
-  };
+  // Quitar: si la tienda está en otras hojas, se pregunta de cuáles.
   const bq = document.getElementById('hn-l-quitar');
-  if (bq) bq.onclick = function () { quitar(false); };
-  const bqt = document.getElementById('hn-l-quitar-todas');
-  if (bqt) bqt.onclick = function () { quitar(true); };
+  if (bq) {
+    bq.onclick = function () {
+      const otras = l.num ? hnHojasConTienda_(l.num) : [];
+      const quitarEn = function (lista, alTerminar) {
+        hnAccion_('linea_eliminar_en', { id: l.id, aplicarEn: lista })
+          .then(function (r) { cerrarModal(); hnAvisoResultado_('Tienda quitada', r); hnCargar_(true); })
+          .catch(function (err) { if (alTerminar) alTerminar(err); else mostrarErrorServidor(err); });
+      };
+      if (!otras.length) {
+        appConfirm('Quitar tienda', 'Se quitará ' + l.nombre + ' de la hoja de ' + HN.nave + ' · ' + hnDiaLargo_(HN.dia) + '.', function () { quitarEn([]); }, true);
+        return;
+      }
+      hnPreguntarHojas_({
+        titulo: 'Quitar tienda',
+        texto: '¿Quitar <b>' + escapeHtml(l.nombre) + '</b> solo de esta hoja o también de otras? Marca de qué otras hojas.',
+        elegibles: otras,
+        noElegibleTxt: 'no está en esa hoja',
+        botonSolo: 'Solo de esta hoja',
+        botonVarias: 'Quitar también de',
+        peligro: true,
+        onElegir: quitarEn
+      });
+    };
+  }
 
   document.getElementById('modal-confirm-btn').onclick = function () {
     const btn = this;
@@ -846,8 +1109,7 @@ function hnModalLinea_(seccionId, linea, numInicial) {
       dom: document.getElementById('hn-l-dom').value,
       grupo: document.getElementById('hn-l-grupo').value,
       grupo2: document.getElementById('hn-l-g2').value,
-      activa: document.getElementById('hn-l-activa').checked,
-      aplicarFilasTodas: document.getElementById('hn-l-todas').checked
+      activa: document.getElementById('hn-l-activa').checked
     };
     if (nueva) {
       if (!inpTienda.value.trim()) { inpTienda.focus(); return; }
@@ -869,7 +1131,26 @@ function hnModalLinea_(seccionId, linea, numInicial) {
       datos.poblacion = document.getElementById('hn-l-pob').value;
     }
 
-    hnBotonOcupado_(btn, 'Guardando…');
+    // Qué ha cambiado (para preguntar si se cambia también en otras hojas).
+    const campos = [];
+    if (!nueva) {
+      const norm = function (v) { return String(v || '').trim().toUpperCase(); };
+      const normFilas = function (lista) {
+        return JSON.stringify((lista || []).map(function (f) {
+          return { planta: norm(f.planta), ref: norm(f.ref), obs: norm(f.obs), color: f.color || '' };
+        }).filter(function (f) { return f.planta || f.ref || f.obs; }));
+      };
+      if (norm(datos.grupoNotas) !== norm(l.grupoNotas)) campos.push('grupoNotas');
+      if (norm(datos.dom) !== norm(l.dom)) campos.push('dom');
+      if (norm(datos.grupo) !== norm(l.grupo)) campos.push('grupo');
+      if (norm(datos.grupo2) !== norm(l.grupo2)) campos.push('grupo2');
+      if (normFilas(filas) !== normFilas(l.filas)) campos.push('filas');
+      if (!!datos.activa !== !!l.activa) campos.push('activa');
+      if (seccionDestino !== seccionId) campos.push('seccion');
+    }
+    const otrasHojas = (!nueva && l.num && campos.length) ? hnHojasConTienda_(l.num) : [];
+
+    const guardar = function (aplicarEn, alFallar) {
     hnAccion_('linea_guardar', datos)
       .then(function (r) {
         const pendientes = [];
@@ -889,30 +1170,65 @@ function hnModalLinea_(seccionId, linea, numInicial) {
         return Promise.all(pendientes).then(function () { return r; });
       })
       .then(function (r) {
+        // Llevar los cambios a las otras hojas elegidas (después de mover
+        // de sección, para que use ya la sección nueva).
+        if (!aplicarEn || !aplicarEn.length) return r;
+        return hnAccion_('linea_propagar', { id: l.id, campos: campos, aplicarEn: aplicarEn });
+      })
+      .then(function (r) {
         cerrarModal();
-        let msg = nueva ? 'Tienda añadida' : 'Guardado';
+        if (!nueva) { hnAvisoResultado_('Guardado', r); hnCargar_(true); return; }
+        let msg = 'Tienda añadida';
         if (r && r.anadidasOtras) msg += ' (y en ' + r.anadidasOtras + (r.anadidasOtras === 1 ? ' hoja más' : ' hojas más') + ')';
         if (r && r.sinSeccion) msg += '. En ' + r.sinSeccion + (r.sinSeccion === 1 ? ' hoja' : ' hojas') + ' no había una sección con ese nombre';
         mostrarToast(msg);
         hnCargar_(true);
       })
-      .catch(function (err) { hnBotonLibre_(btn); hnErrorModal_(err); });
+      .catch(function (err) { hnBotonLibre_(btn); if (alFallar) alFallar(err); else hnErrorModal_(err); });
+    };
+
+    if (otrasHojas.length) {
+      const nombresCampos = { grupoNotas: 'A', dom: 'DOM', grupo: 'Grupo', grupo2: 'C', filas: 'plantas / refuerzos / observaciones', activa: 'si sale en la hoja', seccion: 'la sección' };
+      hnPreguntarHojas_({
+        titulo: '¿Cambiar también en otras hojas?',
+        texto: 'Has cambiado <b>' + campos.map(function (c) { return escapeHtml(nombresCampos[c]); }).join(', ') + '</b> de ' +
+          '<b>' + escapeHtml(l.nombre) + '</b>. ¿Lo cambio también en otros días o en la otra nave? Marca dónde.' +
+          (campos.indexOf('seccion') !== -1 ? '<br><span class="hn-paso-nota">La sección solo se cambia donde exista una con el mismo nombre.</span>' : ''),
+        elegibles: otrasHojas,
+        noElegibleTxt: 'la tienda no está en esa hoja',
+        onElegir: guardar
+      });
+      return;
+    }
+    hnBotonOcupado_(btn, 'Guardando…');
+    guardar([]);
   };
 }
 
 /** Editor de sección. sec: null para crear (debajo de `despuesDe`, o al final). */
 function hnModalSeccion_(sec, despuesDe) {
   const nueva = !sec;
-  const s = sec || { nombre: '', instruccion: '', nota: '', casillas: true, activa: true };
+  const s = sec || { nombre: '', instruccion: '', nota: '', casillas: true, activa: true, color: null };
+  let colorElegido = s.color || '';
   const cuerpo =
     '<div class="modal-campo"><label for="hn-s-nombre">Nombre</label><input type="text" id="hn-s-nombre" maxlength="80" placeholder="Ej: TXT PORTUGAL" value="' + escapeAttr(s.nombre || '') + '"></div>' +
     '<div class="modal-campo"><label for="hn-s-instr">Instrucción</label><input type="text" id="hn-s-instr" maxlength="120" list="hn-s-instr-lista" placeholder="Ej: SACAR GRUPO COMPLETO" value="' + escapeAttr(s.instruccion || '') + '">' +
       '<datalist id="hn-s-instr-lista"><option value="SACAR GRUPO COMPLETO"><option value="SACAR POR TIENDA"><option value="SACAR POR GRUPO"><option value="GAITE SACA POR GRUPO / PTA POR TIENDA"></datalist></div>' +
     '<div class="modal-campo"><label for="hn-s-nota">Nota</label><input type="text" id="hn-s-nota" maxlength="160" placeholder="Ej: GENERAR MARTES 14:00" value="' + escapeAttr(s.nota || '') + '"></div>' +
+    '<div class="modal-campo"><label>Color</label>' +
+      '<div class="hn-colores" id="hn-s-colores">' +
+        '<button type="button" class="hn-color-op hn-color-auto" data-color="" title="Verde si el nombre lleva ADELANTO; si no, gris">Automático</button>' +
+        '<button type="button" class="hn-color-op hn-color-ninguno" data-color="ninguno" title="Gris, como siempre">Sin color</button>' +
+        HN_COLORES.map(function (c) {
+          return '<button type="button" class="hn-color-op hn-muestra-' + c.id + '" data-color="' + c.id + '" title="' + c.nombre + '">' + c.nombre + '</button>';
+        }).join('') +
+      '</div>' +
+      '<span class="modal-campo-ayuda" id="hn-s-color-ayuda"></span>' +
+    '</div>' +
     '<label class="hn-check"><input type="checkbox" id="hn-s-casillas"' + (s.casillas ? ' checked' : '') + '> Casillas 1 · 2 · 3 para marcar</label>' +
     '<label class="hn-check"><input type="checkbox" id="hn-s-activa"' + (s.activa ? ' checked' : '') + '> Sale en la hoja</label>' +
     '<p class="modal-campo-ayuda">Una sección sin tiendas sale como título de bloque (p. ej. CANARIAS o MALAGA).</p>' +
-    (nueva ? '' : '<div class="hn-quitar"><button type="button" class="hn-link hn-link-peligro" id="hn-s-borrar">Eliminar sección y sus tiendas</button></div>');
+    (nueva ? '' : '<div class="hn-quitar"><button type="button" class="hn-link hn-link-peligro" id="hn-s-borrar">Eliminar sección y sus tiendas…</button></div>');
 
   hnAbrirModal_(nueva ? 'Nueva sección' : 'Editar sección', cuerpo,
     '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
@@ -920,15 +1236,50 @@ function hnModalSeccion_(sec, despuesDe) {
   ['hn-s-nombre', 'hn-s-instr', 'hn-s-nota'].forEach(function (id) { hnInputMayus_(document.getElementById(id)); });
   setTimeout(function () { document.getElementById('hn-s-nombre').focus(); }, 50);
 
+  // Color: se marca el elegido y se explica qué hará "Automático".
+  const pintarColores = function () {
+    const nombre = document.getElementById('hn-s-nombre').value;
+    document.querySelectorAll('#hn-s-colores .hn-color-op').forEach(function (b) {
+      b.classList.toggle('activo', b.dataset.color === colorElegido);
+    });
+    const auto = hnColorAuto_(nombre);
+    const autoBtn = document.querySelector('#hn-s-colores .hn-color-auto');
+    autoBtn.className = 'hn-color-op hn-color-auto' + (auto ? ' hn-muestra-' + auto : '') + (colorElegido === '' ? ' activo' : '');
+    document.getElementById('hn-s-color-ayuda').textContent = colorElegido === ''
+      ? (auto ? 'Automático: sale en verde porque es un ADELANTO.' : 'Automático: sale en gris. Si el nombre lleva ADELANTO, saldría en verde.')
+      : '';
+  };
+  document.querySelectorAll('#hn-s-colores .hn-color-op').forEach(function (b) {
+    b.onclick = function () { colorElegido = b.dataset.color; pintarColores(); };
+  });
+  document.getElementById('hn-s-nombre').addEventListener('input', pintarColores);
+  pintarColores();
+
   const bBorrar = document.getElementById('hn-s-borrar');
   if (bBorrar) {
     bBorrar.onclick = function () {
       const n = (sec.lineas || []).length;
-      appConfirm('Eliminar sección', 'Se eliminará la sección ' + (sec.nombre || '') + (n ? ' con sus ' + n + ' tiendas' : '') + ' de esta hoja.', function () {
-        hnAccion_('seccion_eliminar', { id: sec.id })
-          .then(function () { mostrarToast('Sección eliminada'); hnCargar_(true); })
-          .catch(mostrarErrorServidor);
-      }, true);
+      const otras = hnHojasConSeccion_(sec.nombre);
+      const borrarEn = function (lista, alFallar) {
+        hnAccion_('seccion_eliminar_en', { id: sec.id, aplicarEn: lista })
+          .then(function (r) { cerrarModal(); hnAvisoResultado_('Sección eliminada', r); hnCargar_(true); })
+          .catch(function (err) { if (alFallar) alFallar(err); else mostrarErrorServidor(err); });
+      };
+      if (!otras.length) {
+        appConfirm('Eliminar sección', 'Se eliminará la sección ' + (sec.nombre || '') + (n ? ' con sus ' + n + ' tiendas' : '') + ' de esta hoja.', function () { borrarEn([]); }, true);
+        return;
+      }
+      hnPreguntarHojas_({
+        titulo: 'Eliminar sección',
+        texto: 'Se eliminará <b>' + escapeHtml(sec.nombre || '') + '</b>' + (n ? ' con sus ' + n + ' tiendas' : '') +
+          '. Hay una sección con el mismo nombre en otras hojas: ¿la elimino también allí (con sus tiendas)?',
+        elegibles: otras,
+        noElegibleTxt: 'no tiene esa sección',
+        botonSolo: 'Solo en esta hoja',
+        botonVarias: 'Eliminar también en',
+        peligro: true,
+        onElegir: borrarEn
+      });
     };
   }
 
@@ -941,7 +1292,8 @@ function hnModalSeccion_(sec, despuesDe) {
       instruccion: document.getElementById('hn-s-instr').value,
       nota: document.getElementById('hn-s-nota').value,
       casillas: document.getElementById('hn-s-casillas').checked,
-      activa: document.getElementById('hn-s-activa').checked
+      activa: document.getElementById('hn-s-activa').checked,
+      color: colorElegido
     };
     if (nueva) {
       datos.dia = HN.dia;
@@ -950,10 +1302,60 @@ function hnModalSeccion_(sec, despuesDe) {
     } else {
       datos.id = sec.id;
     }
+
+    // Qué ha cambiado y en qué otras hojas se puede aplicar.
+    const campos = [];
+    let otras = [];
+    const secRef = despuesDe ? hnBuscarSeccion_(despuesDe) : null;
+    if (nueva) {
+      const yaEstan = hnHojasConSeccion_(nombre);
+      otras = hnOtrasHojas_().filter(function (k) { return yaEstan.indexOf(k) === -1; });
+    } else {
+      const norm = function (v) { return String(v || '').trim().toUpperCase(); };
+      if (norm(datos.nombre) !== norm(sec.nombre)) campos.push('nombre');
+      if (norm(datos.instruccion) !== norm(sec.instruccion)) campos.push('instruccion');
+      if (norm(datos.nota) !== norm(sec.nota)) campos.push('nota');
+      if (!!datos.casillas !== !!sec.casillas) campos.push('casillas');
+      if (!!datos.activa !== !!sec.activa) campos.push('activa');
+      if ((datos.color || '') !== (sec.color || '')) campos.push('color');
+      if (campos.length) otras = hnHojasConSeccion_(sec.nombre);
+    }
+
+    const guardar = function (aplicarEn, alFallar) {
+      hnAccion_('seccion_guardar', datos)
+        .then(function (r) {
+          if (!aplicarEn || !aplicarEn.length) return r;
+          if (nueva) {
+            return hnAccion_('seccion_copiar_en', { id: r.id, aplicarEn: aplicarEn, despuesDeNombre: secRef ? secRef.nombre : '' });
+          }
+          return hnAccion_('seccion_propagar', { id: sec.id, nombreAnterior: sec.nombre, campos: campos, aplicarEn: aplicarEn });
+        })
+        .then(function (r) { cerrarModal(); hnAvisoResultado_(nueva ? 'Sección creada' : 'Sección guardada', r); hnCargar_(true); })
+        .catch(function (err) { hnBotonLibre_(btn); if (alFallar) alFallar(err); else hnErrorModal_(err); });
+    };
+
+    if (otras.length) {
+      const nombresCampos = { nombre: 'el nombre', instruccion: 'la instrucción', nota: 'la nota', casillas: 'las casillas', activa: 'si sale en la hoja', color: 'el color' };
+      hnPreguntarHojas_(nueva ? {
+        titulo: '¿Crear también en otras hojas?',
+        texto: '¿Creo la sección <b>' + escapeHtml(nombre) + '</b> también en otros días o en la otra nave?' +
+          (secRef ? ' Irá debajo de <b>' + escapeHtml(secRef.nombre) + '</b> donde exista; si no, al final.' : ' Irá al final de cada hoja.'),
+        elegibles: otras,
+        noElegibleTxt: 'ya tiene esa sección',
+        botonVarias: 'Crear también en',
+        onElegir: guardar
+      } : {
+        titulo: '¿Cambiar también en otras hojas?',
+        texto: 'Has cambiado <b>' + campos.map(function (c) { return nombresCampos[c]; }).join(', ') + '</b> de la sección <b>' + escapeHtml(sec.nombre) + '</b>. ' +
+          '¿Lo cambio también en las secciones con el mismo nombre de otros días o de la otra nave?',
+        elegibles: otras,
+        noElegibleTxt: 'no tiene esa sección',
+        onElegir: guardar
+      });
+      return;
+    }
     hnBotonOcupado_(btn, 'Guardando…');
-    hnAccion_('seccion_guardar', datos)
-      .then(function () { cerrarModal(); mostrarToast(nueva ? 'Sección creada' : 'Sección guardada'); hnCargar_(true); })
-      .catch(function (err) { hnBotonLibre_(btn); hnErrorModal_(err); });
+    guardar([]);
   };
 }
 
@@ -1037,7 +1439,7 @@ function hnModalCopiar_() {
 /* ---------------- IMPRIMIR ---------------- */
 
 /** Hoja de impresión: la misma tabla, sin botones, sin lo que no sale, en
- *  A4 apaisado (ver .hn-print en styles.css). La cabecera de la tabla se
+ *  A4 vertical (ver .hn-print en styles.css). La cabecera de la tabla se
  *  repite en cada página. */
 function hnImprimir_() {
   if (!HN.datos) {
@@ -1050,8 +1452,9 @@ function hnImprimir_() {
   cont.innerHTML =
     '<div class="hn-print">' +
       '<div class="hn-print-cab">' +
-        '<b>HOJA DE NOTAS · ' + escapeHtml(HN.datos.nave) + ' · ' + escapeHtml(hnDiaLargo_(HN.datos.dia).toUpperCase()) + '</b>' +
-        '<span>Impresa el ' + pad2(ahora.getDate()) + '/' + pad2(ahora.getMonth() + 1) + '/' + ahora.getFullYear() + ' ' + pad2(ahora.getHours()) + ':' + pad2(ahora.getMinutes()) + '</span>' +
+        '<b class="hn-print-dia">' + escapeHtml(hnDiaLargo_(HN.datos.dia).toUpperCase()) + '</b>' +
+        '<b class="hn-print-fecha">' + pad2(ahora.getDate()) + '/' + pad2(ahora.getMonth() + 1) + '/' + ahora.getFullYear() + '</b>' +
+        '<span class="hn-print-nave">HOJA DE NOTAS · ' + escapeHtml(HN.datos.nave) + '</span>' +
       '</div>' +
       hnTablaHtml_(HN.datos, { editar: false, imprimir: true, filtro: '' }) +
     '</div>';

@@ -8,6 +8,229 @@
  * Redacción en impersonal (la lee todo el equipo). */
 const CHANGELOG_SALIDAS = [
   {
+    version: '2.1.30',
+    fecha: '2026-12-10',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Inicio: el estado del conteo de hoy y de mañana sale separado en tres columnas, GAITE, PTA y CARTAMA, cada una con su total de rutas. Las rutas que cargan en AMBAS NAVES salen debajo, en una franja propia con su total. Cada ruta enseña su hora de carga, los checks 60/PTA/CART. y su estado' },
+      { tipo: 'nuevo',      texto: 'Inicio: si una nave tiene muchas rutas, se hace scroll dentro de su columna sin mover las demás; el título de la nave y la cabecera se quedan fijos' },
+      { tipo: 'nuevo',      texto: 'Inicio: cada usuario elige qué naves ver con el botón de la derecha de cada tarjeta (GAITE, PTA, CARTAMA y AMBAS NAVES). Se guarda en el usuario, así sale igual en cualquier ordenador o móvil. Cuando no se ven todas, el botón sale en azul con las naves elegidas (por ejemplo «2/4») y los contadores de arriba cuentan solo esas rutas' },
+      { tipo: 'nuevo',      texto: 'Inicio: la primera vez que se entra sale una bienvenida para elegir entre usar la pantalla por defecto o personalizarla eligiendo las naves. Luego se puede cambiar cuando se quiera' },
+      { tipo: 'mejora',     texto: 'Inicio: la fecha de cada tarjeta sale en corto («Jueves, 10/12/2026»); la fecha completa se ve al pasar el ratón por encima' },
+      { tipo: 'mejora',     texto: 'Conteos: quien tenga el permiso «Ajustar carga» puede quitar el candado de la carga igual que un administrador (desbloquear el conteo o deshacer el definitivo del día)' }
+    ]
+  },
+  {
+    version: '2.1.29',
+    fecha: '2026-12-08',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: de lunes a domingo también se puede añadir otra salida de una agrupación que ya está ese día, siempre que cargue en otra ubicación (por ejemplo NIEVES en GAITE y otra NIEVES en PTA). Se elige en «Añadir ruta nueva» y se marcan las tiendas que pasan a la nueva salida; las tiendas no se duplican. Las ubicaciones que ya usa esa agencia ese día no se pueden elegir. Queda debajo de la otra y con sus mismas casillas' },
+      { tipo: 'mejora',     texto: 'Rutas y tiendas: al cambiar la ubicación de una ruta con el lápiz, no deja poner la misma que otra salida de la misma agencia ese día' },
+      { tipo: 'mejora',     texto: 'Rutas y tiendas: al mover o colocar una tienda en varios días, o copiar los grupos de palets a otros días, se usa la salida con el mismo nombre o la misma ubicación. Si ese día la agencia sale varias veces y ninguna encaja, ese día no se toca y se avisa para hacerlo a mano' }
+    ]
+  },
+  {
+    version: '2.1.28',
+    fecha: '2026-12-05',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: en un conteo especial se puede repetir una tienda en la misma ruta (por ejemplo SORIANO, RONDA, SORIANO, RONDA). Con el botón morado de flechas de cada tienda se añade otra vez al final de la ruta, con sus propias casillas, y luego se arrastra a su sitio. Sale con la etiqueta «REPETIDA · 2ª» y la cabecera de la ruta dice cuántas hay' },
+      { tipo: 'nuevo',      texto: 'Conteos: la tienda repetida sale con un icono de flechas al lado del nombre, en el conteo diario, la lista de carga, la hoja de imprimir, los PDF y el Excel. Cada vuelta tiene su fila y sus palets, y se le puede poner su propio grupo de palets' },
+      { tipo: 'mejora',     texto: 'Aviso a tiendas: si una tienda sale repetida, le llega un solo correo con los palets de todas las vueltas sumados' }
+    ]
+  },
+  {
+    version: '2.1.27',
+    fecha: '2026-12-05',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: cada día se edita de uno en uno. Al entrar se ve en modo consulta y con «Editar» se coge el día; «Terminar edición» lo suelta. Arriba sale «Editando LUNES desde las 08:05h» o, si lo tiene otra persona, «Usuario 123 editando LUNES desde las 07:50h» y un candado en ese día. Otro usuario puede editar a la vez otro día' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: mientras otra persona edita el día que se está viendo, la lista se actualiza sola con sus cambios y, cuando termina, se avisa y ya se puede editar. Con 3 minutos sin hacer nada el día se libera solo. Solo un administrador puede quitar el bloqueo a otro, y a esa persona le sale un aviso' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: si se está editando un día y se cambia de día, de menú o se sale de la app, se pregunta antes («Seguir editando» o «Terminar y salir»)' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: nuevo botón «Rutas detalladas» con todas las rutas del día (ubicación, hora de carga, tiendas y casillas) y un lápiz en cada una para cambiar la ubicación y la hora. Al terminar, si las rutas no están en orden de hora, se pregunta si ordenarlas' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: en un conteo especial, cada tienda tiene un botón para que salga también por otra agrupación ese día (doble salida), eligiendo qué naves van por cada una' },
+      { tipo: 'mejora',     texto: 'Rutas y tiendas: el botón «Reordenar por hora de carga» se pone en naranja cuando las rutas del día no están en orden de hora' },
+      { tipo: 'mejora',     texto: 'Bloqueos y cambios: los cambios puntuales, dobles salidas, tiendas y agrupaciones puntuales y grupos de palets se juntan por tipo cuando hay 2 o más el mismo día («Dobles salidas 11»). Al desplegarlos sale una línea por tienda, ordenadas por la agencia a la que van. Las notas y los bloqueos siguen saliendo sueltos' },
+      { tipo: 'mejora',     texto: 'Añadir observación: en un conteo especial, Bloquear conteo, Cambio puntual, Tienda puntual, Agrupación puntual y Grupos de palets salen con candado y avisan de que se hacen directamente en Rutas y tiendas' },
+      { tipo: 'mejora',     texto: 'Actualizaciones: además de «Actualizar ahora» se puede elegir «Actualizar dentro de 10 segundos», con una cuenta atrás arriba para dar tiempo a guardar lo que se esté haciendo' }
+    ]
+  },
+  {
+    version: '2.1.26',
+    fecha: '2026-12-03',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: nuevo botón «Reordenar por hora de carga». Enseña cómo quedarían las rutas del día ordenadas por su hora de carga, de menos a más (5:00, 8:00, 9:00…), y se confirma o se cancela. Las rutas sin hora van al final, en el orden en que estaban' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: el botón «Sobrestocks» abre una ventana con todas las agrupaciones de lunes a domingo y un check en cada una, para ver cuáles tienen la casilla SOBRESTOCK y cambiarlas. También se puede cambiar día por día. Al quitarla se borra el sobrestock contado de hoy en adelante' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: en un conteo especial, las tiendas que entran por doble salida enseñan sus casillas especiales (SOBRESTOCK, PESO, C.EXPRESS…): en verde si se meten en esa ruta, en gris si se meten en la de siempre y en rojo si están bloqueadas. Al pulsarlas se cambia, y se puede aplicar a la vez a todas las tiendas que vienen de la misma agrupación' },
+      { tipo: 'mejora',     texto: 'Grupos de palets: el texto del grupo ya no es obligatorio. Si se deja vacío se guarda como «GRUPO 1», «GRUPO 2»… (o «GRUPO MÁX. n» en un grupo nuevo de una tienda o agrupación puntual)' },
+      { tipo: 'correccion', texto: 'Rutas y tiendas: el botón «Grupos de palets» no enseñaba el número de grupos cuando estaban hechos solo con tiendas puntuales' }
+    ]
+  },
+  {
+    version: '2.1.25',
+    fecha: '2026-12-03',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: en un conteo especial se puede añadir otra salida de una agrupación que ya está ese día (por ejemplo ACCIONA CANARIAS con unas tiendas en PTA y otras en GAITE), para cuando cargan en otra ubicación o a otra hora. Se elige en «Añadir ruta nueva», con otra ubicación u hora, y se marcan las tiendas que pasan a la nueva salida. Queda debajo de la otra y con sus mismas casillas' },
+      { tipo: 'nuevo',      texto: 'Doble salida: si la agrupación de siempre tiene casillas especiales (SOBRESTOCK, PESO, C.EXPRESS, VIERNES o DOMINGO), se elige quién pone cada una ese día: la agrupación destino, la de siempre o bloqueada. El sobrestock de cada nave va con su nave y solo se pregunta si la nave sale por las dos. En el conteo, la casilla bloqueada sale «NO»' },
+      { tipo: 'nuevo',      texto: 'Bloqueos y cambios: los cambios puntuales y las dobles salidas tienen lápiz para modificarlos (agrupación destino, por dónde sale, naves, casillas especiales y plazo) sin tener que borrarlos y volver a crearlos' },
+      { tipo: 'nuevo',      texto: 'Ventana de la carga: nueva columna «Límite» y recuadro «Máximo de ruta por límite de tiendas» con la suma de los límites de las tiendas, lo que se carga y cuánto cabe hasta el límite' },
+      { tipo: 'mejora',     texto: 'Emails a la agencia: si la agencia sale dos o más veces ese día, el asunto y el texto llevan la ubicación y la hora de cada salida, por ejemplo «ACCIONA CANARIAS (GAITE 12:00)». En los conteos especiales el asunto lleva solo la fecha, sin «ESPECIAL dd/mm/aaaa» repetido' },
+      { tipo: 'mejora',     texto: 'Ventana de doble salida: más compacta y sin scroll; el plazo de entrega pasa a la columna izquierda' },
+      { tipo: 'mejora',     texto: 'Rutas y tiendas: en un conteo especial se pueden hacer grupos de palets solo con tiendas que entran por un cambio puntual' },
+      { tipo: 'mejora',     texto: 'Conteo diario: «Facturar» se actualiza al momento al ajustar o desbloquear la carga, sin tener que recargar' },
+      { tipo: 'correccion', texto: 'Conteo diario: la barra naranja de los grupos de palets no se veía y la tienda que va justo debajo de un grupo parecía estar dentro de él' },
+      { tipo: 'correccion', texto: 'Rutas y tiendas: con dos rutas de la misma agencia el mismo día (por ejemplo RHENUS ITALIA el lunes), al añadir una tienda podía ir a la otra ruta' }
+    ]
+  },
+  {
+    version: '2.1.24',
+    fecha: '2026-11-26',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Bloqueos y cambios: nueva opción «Grupos de palets» para cambiar los grupos de palets de una agrupación solo un día, sin tocar Rutas y tiendas. Se pueden crear o quitar grupos, cambiar el texto y el límite, y meter o sacar tiendas, también las tiendas puntuales y las que entran por un cambio puntual' },
+      { tipo: 'nuevo',      texto: 'Grupos de palets: lo que cambia respecto a lo de siempre sale marcado en naranja (por ejemplo «LÍMITE 8 → 10», «+ FARO» o «GRUPO NUEVO SOLO ESTE DÍA») y con «Volver a los grupos de siempre» se deshace todo' },
+      { tipo: 'nuevo',      texto: 'Bloqueos y cambios: los grupos de palets puntuales salen en su propia tarjeta, con lápiz para modificarlos y papelera para volver a los grupos de siempre. No se pueden cambiar en días pasados, ni si la agrupación ya envió el definitivo o tiene la carga ajustada' },
+      { tipo: 'mejora',     texto: 'Rutas y tiendas: al crear un conteo especial, los grupos de palets puntuales de ese día también se pueden pasar al conteo especial o borrar' }
+    ]
+  },
+  {
+    version: '2.1.23',
+    fecha: '2026-11-25',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Bloqueos y cambios: nueva opción «Agrupación puntual» para añadir solo un día una agrupación que ese día no sale, sin tener que crear un conteo especial. Se copia la de otro día (agencia, notas de carga y grupos de palets) y se eligen sus tiendas. Si una tienda ya sale ese día por otra agrupación, se elige si sale solo por la nueva o por las dos' },
+      { tipo: 'nuevo',      texto: 'Agrupación puntual: al crearla se elige su posición en el conteo (al principio, al final o debajo de otra agrupación) y el grupo de palets de sus tiendas. En el conteo sale con la etiqueta «SOLO ESTE DÍA»' },
+      { tipo: 'nuevo',      texto: 'Bloqueos y cambios: las agrupaciones puntuales se pueden cambiar de sitio (flechas), modificar (lápiz: tiendas, grupo de palets y posición) o quitar enteras (papelera)' },
+      { tipo: 'nuevo',      texto: 'Bloqueos y cambios: las tiendas puntuales tienen un lápiz para cambiar la agrupación por la que salen, el límite o el grupo de palets, sin tener que borrarlas y volver a crearlas' },
+      { tipo: 'nuevo',      texto: 'Tienda puntual y Agrupación puntual: se puede crear un grupo de palets nuevo solo para ese día (nombre y límite). No aparece en Rutas y tiendas' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: al crear un conteo especial en un día que ya tiene notas, bloqueos o cambios, se avisa y se elige si pasarlos al conteo especial, borrarlos o cancelar. Antes se quedaban en el día normal y dejaban de verse' },
+      { tipo: 'mejora',     texto: 'Nueva ventana «Cargando…» igual que la de GIDT en todas las pantallas que cargan datos. Si tarda más de 10 segundos sale «Está tardando más de lo normal» con el botón «Cancelar consulta»' },
+      { tipo: 'mejora',     texto: 'Bloqueos y cambios: el scroll va dentro de cada día y no en toda la pantalla; la cabecera de cada día se queda fija' }
+    ]
+  },
+  {
+    version: '2.1.22',
+    fecha: '2026-11-25',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Conteo diario: nueva opción «Facturar» en el sobre de las rutas que la tienen activada. Envía a contabilidad (no a la agencia) los palets de la carga ajustada de cada tienda, y se pueden repartir en varias fechas de facturación. Hace falta tener la carga ajustada, no hace falta haber enviado previsión ni definitivo y solo se puede enviar una vez' },
+      { tipo: 'nuevo',      texto: 'Conteo diario: una vez enviada la facturación, «Facturar» sale con un check verde y un ojo para ver el email que se mandó' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: nuevo interruptor «FACTURAR» en cada ruta para activar o quitar la opción Facturar' },
+      { tipo: 'nuevo',      texto: 'Configuración agencias: nuevo campo «Emails Facturación» en cada agrupación, con el email de contabilidad al que se manda la facturación' },
+      { tipo: 'nuevo',      texto: 'Nuevo permiso «Enviar facturación»' },
+      { tipo: 'mejora',     texto: 'Carga ajustada: cada casilla ajustada lleva en la esquina un globo rojo con los palets que se quitan de esa nave (por ejemplo «−2»)' },
+      { tipo: 'mejora',     texto: 'PDF y Excel: con la pestaña «Carga ajustada» abierta se descarga la carga ajustada; con «Conteo real», el conteo sin ajustar' },
+      { tipo: 'mejora',     texto: 'Acceso rápido a agrupación: con la carga ajustada o bloqueada sale un candado del color del estado en vez del punto' },
+      { tipo: 'mejora',     texto: 'Emails a la agencia: ya no sale la columna SOBRESTOCK; el sobrestock va sumado en el TOTAL' }
+    ]
+  },
+  {
+    version: '2.1.21',
+    fecha: '2026-11-08',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Conteo diario: el SOBRESTOCK va separado por nave (SOBRESTOCK 60 / PTA / CART.), en columnas con fondo gris. El sobrestock de cada nave cuenta como palets de esa nave y suma al TOTAL' },
+      { tipo: 'nuevo',      texto: 'Ajustar carga: al quitar palets de una tienda con sobrestock se pregunta si se quitan palets normales o de sobrestock. La elección sale debajo de la tienda y se puede cambiar' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: el sobrestock de cada nave se puede bloquear por tienda (botones «SOBR. 60 · PTA · CART.»). En el conteo sale «NO» y solo se puede forzar con el permiso «Forzar palets»' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: botón para activar o desactivar el SOBRESTOCK en todas las rutas de lunes a domingo a la vez. Al desactivar se borra el sobrestock contado de hoy en adelante' },
+      { tipo: 'mejora',     texto: 'Conteo diario, PDF, Excel e impresión: PDTE y TOTAL van al final de la tabla' },
+      { tipo: 'mejora',     texto: 'Conteo diario: al pasarse del límite solo se pinta la casilla TOTAL y debajo solo pone «+N sobre el límite»' },
+      { tipo: 'mejora',     texto: 'Conteo diario: las tiendas bloqueadas ya no tienen el botón «Desbloquear»; se desbloquean desde Bloqueos y cambios' },
+      { tipo: 'mejora',     texto: 'Rutas y tiendas: la cabecera (título, días y buscador) se queda fija y solo se desplaza la lista de agrupaciones, como en Configuración agencias' },
+      { tipo: 'correccion', texto: 'Conteo diario: al forzar palets en una casilla «NO» ya no sale el aviso rojo «Ha fallado algo en la app» (los palets sí se ponían bien)' }
+    ]
+  },
+  {
+    version: '2.1.20',
+    fecha: '2026-11-07',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Nuevo menú «Almacén» con la Hoja de notas de GAITE y PTA (de lunes a sábado), que sustituye a los Excel de notas: tiendas, plantas, refuerzos, observaciones y festivos. El nombre y el tránsito de las tiendas se actualizan solos y solo una persona puede editar cada hoja a la vez' },
+      { tipo: 'nuevo',      texto: 'Nuevos permisos «Ver hoja de notas» y «Editar hoja de notas»' },
+      { tipo: 'nuevo',      texto: 'Bloqueos y cambios: nueva opción «Tienda puntual» para añadir solo ese día a una agrupación una o varias tiendas que no salen por ninguna. En el conteo salen con la etiqueta «PUNTUAL»' },
+      { tipo: 'nuevo',      texto: 'Límite especial de palets por fechas: se configura en GIDT y, entre esas fechas, manda sobre cualquier otro límite. En el conteo la tienda sale con una estrella y, al pasar el ratón, se ven los palets y las fechas' },
+      { tipo: 'mejora',     texto: 'Configuración tiendas: se muestra el límite especial de cada tienda (solo lectura, viene de GIDT)' },
+      { tipo: 'mejora',     texto: 'Solo se puede entrar desde el centro de trabajo, salvo los usuarios externos, que se marcan en Usuarios con el distintivo «Externo»' },
+      { tipo: 'mejora',     texto: 'Rutas y tiendas: el desplegable «Grupo de palets» muestra el límite y las tiendas de cada grupo, para distinguir los que se llaman igual' },
+      { tipo: 'correccion', texto: 'Grupos de palets: el botón «Guardar» ya no se queda apagado después de usar Bloqueos y cambios, y la lista ya no salta arriba al añadir o quitar una tienda' }
+    ]
+  },
+  {
+    version: '2.1.19',
+    fecha: '2026-11-03',
+    cambios: [
+      { tipo: 'mejora',     texto: 'Cabecera nueva: los menús llevan icono, arriba sale el número de usuario (el nombre completo al pasar el ratón) y «Salir» es un botón de apagar en rojo' },
+      { tipo: 'mejora',     texto: 'Conteos Diarios: la fecha va en una franja propia debajo de la barra, con Hoy / Mañana, el resumen, flechas de día anterior y siguiente, el calendario al pulsar la fecha, imprimir, el buscador y la cuenta atrás del autorefresco' },
+      { tipo: 'nuevo',      texto: 'Inicio: al pulsar «Carga ajustada» o «Carga sin ajustar» se abre la carga del camión sin salir de Inicio. Al cerrarla, las tarjetas se actualizan solas' },
+      { tipo: 'nuevo',      texto: 'Inicio: en la línea del título de cada tarjeta salen cuántas rutas hay en cada estado (Pendiente, En progreso, Sin ajustar, Ajustada…). Al pulsar uno, la lista se queda solo con esas rutas; pulsándolo otra vez vuelven todas' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: botón «Mover» en cada ruta para llevarla de una vez arriba del todo, abajo del todo o justo debajo de otra ruta del día, sin ir pulsando la flechita' },
+      { tipo: 'mejora',     texto: 'Rutas y tiendas: al mover una tienda a otra agrupación, si está en más días se eligen con casillas en qué días moverla. Si algún día no tiene esa agrupación, se avisa y se puede crear ahí (igual que en el día actual y en el mismo sitio) para mover la tienda' },
+      { tipo: 'mejora',     texto: 'Rutas y tiendas: el botón de los avisos dice lo que hace («Bloquear», «Quitar», «Excluir») en vez de «Eliminar»' },
+      { tipo: 'mejora',     texto: 'Conteo diario: en cada agrupación los contadores (Viernes, Domingo, palets) van en una fila y los botones en otra' },
+      { tipo: 'mejora',     texto: 'Móvil, inicio de sesión: la contraseña también saca el teclado de números, con un botón «ABC» al lado para cambiar al teclado con letras (y «123» para volver). El móvil recuerda el último que se usó' },
+      { tipo: 'mejora',     texto: 'Móvil: la cabecera se queda quieta arriba y solo se desplaza lo de debajo, así la barra de desplazamiento ya no pasa por encima de la cabecera' },
+      { tipo: 'correccion', texto: 'Lista de carga, botón WhatsApp en el ordenador: ya no sale el aviso rojo «Ha fallado algo en la app» cuando la lista se ha copiado bien' },
+      { tipo: 'correccion', texto: 'Bloqueos y cambios: al editar una nota y elegir la agrupación, «Guardar» se enciende al momento (antes había que pinchar fuera)' },
+      { tipo: 'correccion', texto: 'Móvil: la cabecera ya no se queda fuera de la pantalla al ir a una agrupación desde el resumen o al cerrar el teclado en el iPhone; y en el inicio de sesión, tocar el ojo de la contraseña ya no cierra el teclado' }
+    ]
+  },
+  {
+    version: '2.1.18',
+    fecha: '2026-10-31',
+    cambios: [
+      { tipo: 'correccion', texto: 'Actualización menor. Móvil: en los iPhone con iOS 26 ya no sale una franja blanquecina y borrosa encima de la barra azul de arriba' },
+      { tipo: 'correccion', texto: 'Móvil: la barra «Desliza para desbloquear» (y la de eliminar) ocupa todo el ancho de la ventana y se lee entera; «Cancelar» va debajo' }
+    ]
+  },
+  {
+    version: '2.1.17',
+    fecha: '2026-10-31',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'La app se puede usar en el móvil: todas las pantallas se ajustan al ancho del teléfono y ya no hay que mover la página de lado a lado. En el PC no cambia nada' },
+      { tipo: 'mejora',     texto: 'Móvil: la barra de arriba se queda fija al bajar, ordenada en filas (marca y botones, el menú y la fecha con «CONTEO ESPECIAL» debajo). La cuenta atrás del autorefresco del conteo sale junto a la campana' },
+      { tipo: 'mejora',     texto: 'Móvil, conteo diario: los botones de cada agrupación (palets, camión, email, descargas, verificar, candado) van en una fila debajo del nombre. La tabla de tiendas cabe entera; si una agrupación lleva más columnas, la tabla se desliza a los lados y la columna TIENDA se queda fija' },
+      { tipo: 'mejora',     texto: 'Móvil, inicio: el nombre de la ruta se ve entero, con la ubicación debajo, sin montarse encima de las casillas 60, PTA y CART.' },
+      { tipo: 'mejora',     texto: 'Móvil, Rutas y tiendas: el nombre de la ruta se ve entero, con sus botones debajo, y la fila de días ya no se queda pegada arriba ocupando media pantalla. En Configuración agencias y tiendas los contadores y los botones PDF, Excel y Sincronizar bajan de línea si no caben' },
+      { tipo: 'mejora',     texto: 'Móvil: las ventanas ocupan casi toda la pantalla y sus botones son más grandes para pulsarlos con el dedo' },
+      { tipo: 'mejora',     texto: 'Móvil: funciona como una app. No hace zoom (ni con dos dedos ni con doble toque), no se puede seleccionar ni copiar el texto de las pantallas, la página no se estira al arrastrar arriba o abajo y en el iPhone la barra de la hora va en negro sin la franja borrosa. En las casillas donde se escribe se puede seleccionar y pegar como siempre' },
+      { tipo: 'mejora',     texto: 'Móvil, inicio de sesión: la casilla de usuario saca el teclado de números y, con el teclado abierto, la tarjeta se coloca encima de él y se ve entera hasta «Entrar»' }
+    ]
+  },
+  {
+    version: '2.1.16',
+    fecha: '2026-10-30',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Ajustar carga: mientras alguien tiene abierta la ventana de ajustar la carga de una agrupación, nadie más puede meter palets en ella. Los demás ven la franja azul «Conteo bloqueado · … está ajustando la carga» y, si otro responsable intenta abrirla a la vez, le sale «Ya están ajustando esta carga». Se suelta al guardar o cancelar (y sola a los 2 minutos si se cierra el navegador). Al guardar queda el bloqueo de carga ajustada de siempre' },
+      { tipo: 'mejora',     texto: 'La ventana de ajustar carga coge al abrirse los palets que hay guardados en ese momento, también los que hayan metido otros aunque la pantalla no se hubiera refrescado todavía' },
+      { tipo: 'mejora',     texto: 'Ajustar carga: «MODO EDICIÓN» sale en grande en la cabecera de la ventana' },
+      { tipo: 'correccion', texto: 'Al guardar el conteo solo se guardan las casillas que ha tocado cada persona. Una pantalla sin actualizar ya no borra los palets que haya metido otra persona en el mismo rato' },
+      { tipo: 'nuevo',      texto: 'Si dos personas cambian la misma casilla a la vez, a quien guarda el último le sale un aviso con lo que había puesto el otro (quién y a qué hora) y lo que ha puesto él, con el botón «Dejar el …» para volver a lo del otro si era lo bueno' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: al eliminar una agrupación que ya tiene palets contados para hoy o los próximos días, avisa con la lista y hay que elegir: pasarlos a la agrupación donde está esa tienda ese día o borrarlos. Antes la agrupación eliminada seguía saliendo en el conteo diario' },
+      { tipo: 'nuevo',      texto: 'Rutas y tiendas: si la tienda no está en ninguna otra agrupación ese día, sus palets quedan «en espera» (no salen en el conteo diario). Cuando se mete la tienda en otra agrupación, desde la franja «Palets en espera» se pasan con un botón, o se descartan. Todo queda en el registro de actividad' }
+    ]
+  },
+  {
+    version: '2.1.15',
+    fecha: '2026-10-30',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Lista de carga (camioncito): con el permiso «Ajustar carga» se puede poner o cambiar la matrícula y el remolque en cualquier momento, sin ajustar la carga. Los palets no cambian y el conteo no se bloquea. Esa matrícula sale después en el email de la previsión y del definitivo, al imprimir y en el WhatsApp. Para repartir las tiendas en varios camiones se sigue usando «Ajustar carga»' },
+      { tipo: 'mejora',     texto: 'Cuando falla algo importante (guardar el conteo, verificar…) sale un aviso claro en mitad de la pantalla, con qué ha pasado y qué hacer, en vez de quedarse cargando sin avisar. Si el servidor no contesta en 30 segundos, se avisa también' },
+      { tipo: 'mejora',     texto: 'Usuarios: un operario puede tener la contraseña igual que su usuario (la regla de que no puede ser igual solo se aplica a los administradores)' },
+      { tipo: 'correccion', texto: 'Verificar una nave se quedaba cargando sin terminar nunca en las agrupaciones con una tienda que ese día sale por otra agrupación (cambio puntual), como ONTIME ANDALUCÍA o TXT ANDALUCÍA. Ya se puede verificar con normalidad' }
+    ]
+  },
+  {
+    version: '2.1.14',
+    fecha: '2026-10-30',
+    cambios: [
+      { tipo: 'nuevo',      texto: 'Administración → Registro de actividad: quién ha hecho qué en la app (conteos, envíos y desbloqueos, bloqueos y cambios, rutas y tiendas, usuarios, emails de tiendas y de agencias). Filtros por periodo, usuario, sección, tipo de acción y buscador, por páginas y sin scroll de página. No busca sola al entrar: se elige el periodo. Se guardan 6 meses' },
+      { tipo: 'nuevo',      texto: 'Conteo diario: al añadir una observación importante pregunta si es del día o de una agrupación (con un desplegable de las agrupaciones de ese día)' },
+      { tipo: 'nuevo',      texto: 'Bloqueos y cambios: al editar una nota se puede cambiar entre nota del día y nota de agrupación (si el texto nombra una agrupación, viene ya elegida)' },
+      { tipo: 'mejora',     texto: 'Cambios puntuales: la nota automática sale una sola vez, como nota de la agrupación de destino, y ya no aparece repetida en Bloqueos y cambios' },
+      { tipo: 'mejora',     texto: 'Bloqueos y cambios: el formulario de añadir se abre sin fecha ni tipo elegidos, y «Guardar» solo se enciende cuando está todo lo necesario' },
+      { tipo: 'mejora',     texto: 'Al ajustar la carga, la agrupación queda verificada (60, PTA y CART.) por quien la ajusta y se quitan los avisos de «cambiado tras verificar». «Enviar a informática» manda la carga ajustada, no el conteo real' },
+      { tipo: 'mejora',     texto: 'Lista y ajuste de carga: los camiones salen en fichas a la izquierda con su matrícula, remolque y palets (en rojo si pasan del máximo de un camión), y en la tabla una franja «CAMIÓN 2 · Matrícula … · Remolque …»' },
+      { tipo: 'mejora',     texto: 'Rutas y tiendas: un solo buscador para agrupaciones y tiendas del día, «Añadir ruta nueva» arriba a la derecha, los interruptores de cada ruta (PESO, C.EXPRESS, SOBRESTOCK, VIERNES, DOMINGO, PDF ESPECIAL) en una franja aparte con un check cuando están activos y una fila de títulos encima de las tiendas' },
+      { tipo: 'mejora',     texto: 'Rutas y tiendas: la papelera sale en rojo y para eliminar hay que deslizar, como al desbloquear un conteo. Si hay que elegir qué eliminar, la barra no se puede deslizar hasta elegirlo' },
+      { tipo: 'mejora',     texto: 'Rutas y tiendas: un conteo especial ya pasado solo se puede consultar, no editar' },
+      { tipo: 'mejora',     texto: 'Acceso rápido a agrupación: al volver a Conteos diarios el buscador conserva lo escrito y tiene una × para borrarlo' },
+      { tipo: 'correccion', texto: 'Una agrupación con casillas a 0 ya sale «En progreso» y no «Pendiente», igual que en la pantalla de inicio' },
+      { tipo: 'correccion', texto: 'Las cabeceras de agrupaciones con dos horas (p. ej. «14:00 - 19:00») ya no pasan el estado a otra línea' }
+    ]
+  },
+  {
     version: '2.1.13',
     fecha: '2026-10-27',
     cambios: [

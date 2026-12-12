@@ -137,6 +137,18 @@
   .campo-oculto.mostrar { -webkit-text-security: none; text-security: none; }
   .campo-oculto::placeholder { -webkit-text-security: none; }
   .toggle-pass svg { width: 17px; height: 17px; }
+  /* Botón ABC / 123 de la contraseña del login: cambia entre el teclado de
+     números y el de letras. Solo se ve en pantallas táctiles (móvil,
+     tablet); en el PC se escribe con el teclado de siempre. */
+  .teclado-pass {
+    display: none; position: absolute; right: 40px; top: 50%; transform: translateY(-50%);
+    background: #eef1f7; border: 1px solid #dde3ee; border-radius: 7px; color: var(--navy);
+    font-size: 11.5px; font-weight: 800; letter-spacing: .3px; padding: 5px 8px; line-height: 1;
+  }
+  @media (pointer: coarse) {
+    .teclado-pass { display: block; }
+    .login-panel input#login-pass { padding-right: 96px; }
+  }
   .btn-primary {
     width: 100%; padding: 13px 14px; border: none; border-radius: 9px; margin-top: 4px;
     background: var(--navy); color: #fff; font-size: 15px; font-weight: 600;
@@ -395,6 +407,203 @@
     .btn-imprimir-dia { width: 26px; height: 26px; }
   }
 
+  /* ---------- CABECERA FIJA: barra de menús + franja del día ----------
+   * Lo que va pegado arriba al hacer scroll es #cabecera-fija (la barra de
+   * menús y, solo en Conteos Diarios, la franja del día). Su alto real se
+   * guarda en --topbar-h (ver ajustarAlturaTopbar_ en js/auth.js). */
+  .cabecera-fija { position: sticky; top: 0; z-index: 20; }
+  .cabecera-fija header.topbar { position: relative; top: auto; }
+
+  /* Menús con icono + texto. Si la ventana es estrecha se quedan solo con
+     el icono (el nombre sale al pasar el ratón, atributo title). */
+  .topbar-nav { gap: 3px; }
+  .topbar-nav-item { display: inline-flex; align-items: center; gap: 7px; }
+  .topbar-nav-item .nav-ico { width: 15px; height: 15px; flex: 0 0 auto; }
+  @media (max-width: 1180px) {
+    .topbar-nav .nav-txt { display: none; }
+    .topbar-nav-item { padding: 8px 11px; }
+  }
+
+  /* Número de usuario en vez del nombre completo. */
+  .topbar-usuario-rol { font-variant-numeric: tabular-nums; letter-spacing: .4px; }
+
+  /* Botón de salir: icono de apagar en rojo. */
+  .btn-salir.btn-salir-off {
+    width: 32px; height: 32px; padding: 0; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(201,79,79,.16); border: 1px solid rgba(232,102,102,.55); color: #ff7a7a;
+  }
+  .btn-salir.btn-salir-off:hover { background: #d64545; border-color: #d64545; color: #fff; }
+
+  /* Franja del día: solo se ve en Conteos Diarios. */
+  .subbarra-conteo {
+    display: none; align-items: center; gap: 10px; min-height: 42px; box-sizing: border-box;
+    padding: 4px 20px; background: var(--navy); color: #fff;
+    border-top: 1px solid rgba(255,255,255,.09);
+  }
+  body.vista-conteos-activa .subbarra-conteo { display: flex; }
+  /* Con la franja debajo, la barra de menús deja algo menos de aire abajo. */
+  body.vista-conteos-activa header.topbar { padding-bottom: 10px; }
+  .subbarra-izq, .subbarra-der { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; }
+  .subbarra-der { justify-content: flex-end; }
+  .subbarra-centro { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; position: relative; }
+
+  .subbarra-chip {
+    background: rgba(255,255,255,.1); border: none; color: rgba(255,255,255,.82); border-radius: 20px;
+    padding: 5px 13px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  }
+  .subbarra-chip:hover { background: rgba(255,255,255,.2); color: #fff; }
+  .subbarra-chip.activa { background: #fff; color: var(--navy); }
+  .subbarra-sep { width: 1px; height: 20px; background: rgba(255,255,255,.16); margin: 0 10px; flex: 0 0 auto; }
+
+  .subbarra-resumen { display: flex; align-items: center; gap: 12px; min-width: 0; overflow: hidden; }
+  .subbarra-res { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; color: rgba(255,255,255,.72); white-space: nowrap; cursor: default; }
+  .subbarra-res b {
+    display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px;
+    box-sizing: border-box; border-radius: 9px; font-size: 11px; font-variant-numeric: tabular-nums;
+  }
+  .subbarra-res-total b { background: rgba(255,255,255,.18); color: #fff; }
+  .subbarra-res-ajustada b { background: #e4eefb; color: #2f5fa8; }
+  .subbarra-res-sin_ajustar b { background: #fbe4e4; color: #c0392b; }
+  .subbarra-res-prevision b { background: #dff3f5; color: #1f7f8c; }
+  .subbarra-res-definitivo b { background: var(--ok); color: #fff; }
+
+  .subbarra-flecha {
+    background: rgba(255,255,255,.1); border: none; color: #fff; width: 28px; height: 28px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  }
+  .subbarra-flecha:hover { background: rgba(255,255,255,.22); }
+  .subbarra-fecha-btn {
+    background: none; border: none; color: #fff; display: flex; align-items: center; gap: 8px;
+    padding: 4px 10px; border-radius: 10px; min-width: 0;
+  }
+  .subbarra-fecha-btn:hover, .subbarra-fecha-btn.abierto { background: rgba(255,255,255,.12); }
+  .subbarra-fecha-btn svg { flex: 0 0 auto; opacity: .8; }
+  .subbarra-conteo .topbar-fecha {
+    font-size: 18px; font-weight: 800; text-transform: capitalize; letter-spacing: .2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  /* "CONTEO ESPECIAL" va en la franja, en su sitio normal (no colgado). */
+  .subbarra-conteo .topbar-conteo-especial { position: static; transform: none; margin-left: 2px; }
+
+  /* Calendario desplegable debajo de la fecha. */
+  .subbarra-calendario {
+    position: absolute; top: calc(100% + 10px); left: 50%; transform: translateX(-50%);
+    width: 320px; max-width: calc(100vw - 24px); box-sizing: border-box; z-index: 60;
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 18px 40px rgba(20,30,55,.28); padding: 14px;
+  }
+  .subbarra-calendario[hidden] { display: none; }
+  .subbarra-calendario .calendar-body { margin-top: 0; }
+
+  .subbarra-buscar-slot { min-width: 0; flex: 0 1 260px; position: relative; }
+
+  /* Imprimir: justo después de la fecha, en blanco para que destaque. */
+  .subbarra-conteo .subbarra-imprimir {
+    width: 30px; height: 30px; flex: 0 0 auto; border-radius: 50%; border: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    background: #fff; color: var(--navy); box-shadow: 0 2px 6px rgba(0,0,0,.25);
+  }
+  .subbarra-conteo .subbarra-imprimir:hover { background: var(--amber); color: #fff; }
+
+  /* «+» para añadir una observación, en la tarjeta de Observaciones importantes. */
+  .btn-anadir-obs-mas {
+    width: 30px; height: 30px; flex: 0 0 auto; border: none; border-radius: 50%; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #2f7ae5; color: #fff; box-shadow: 0 3px 10px rgba(47,122,229,.45);
+    transition: transform .12s, background .12s;
+  }
+  .btn-anadir-obs-mas:hover { background: #1f66cc; transform: scale(1.08); }
+  /* .resumen-header svg pinta los iconos en gris: el + va en blanco. */
+  .resumen-header .btn-anadir-obs-mas svg { width: 18px; height: 18px; color: #fff; }
+  .subbarra-boton:disabled { opacity: .45; cursor: default; }
+
+  /* Resultados del buscador, en un desplegable debajo de él. */
+  .subbarra-buscar-resultados {
+    position: absolute; top: calc(100% + 8px); right: 0; width: 360px; max-width: calc(100vw - 24px);
+    max-height: min(420px, calc(100vh - var(--topbar-h) - 30px)); overflow-y: auto; box-sizing: border-box; z-index: 60;
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 18px 40px rgba(20,30,55,.28); padding: 6px;
+  }
+  .subbarra-buscar-resultados[hidden] { display: none; }
+  .subbarra-res-agrup, .subbarra-res-tienda {
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: none; background: none;
+    border-radius: 8px; color: var(--ink); cursor: pointer; font-family: inherit;
+  }
+  .subbarra-res-agrup { padding: 8px 10px; font-size: 13px; font-weight: 700; }
+  .subbarra-res-agrup .titulo { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .subbarra-res-agrup .ubic { flex: 0 0 auto; font-size: 10.5px; font-weight: 700; color: #2f5fa8; background: #eef3fb; border-radius: 10px; padding: 2px 7px; }
+  .subbarra-res-agrup .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: #c7cdd6; }
+  .subbarra-res-agrup .dot.estado-progreso { background: var(--amber); }
+  .subbarra-res-agrup .dot.estado-prevision { background: var(--prevision); }
+  .subbarra-res-agrup .dot.estado-enviado { background: var(--ok); }
+  .subbarra-res-tienda { padding: 6px 10px 6px 26px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
+  .subbarra-res-tienda svg { flex: 0 0 auto; }
+  .subbarra-res-agrup.activo, .subbarra-res-tienda.activo { background: #eef1f7; color: var(--navy); }
+  .subbarra-res-mas, .subbarra-res-vacio { padding: 6px 10px 8px 26px; font-size: 12px; color: var(--ink-soft); }
+  .subbarra-res-vacio { padding-left: 10px; }
+
+  /* Tienda encontrada con el buscador: se marca un momento en la tabla. */
+  @keyframes fila-buscada-parpadeo { 0%, 60% { background: #ffe9a8; } 100% { background: transparent; } }
+  table.conteo tr.fila-buscada > td { animation: fila-buscada-parpadeo 2.6s ease-out; }
+  .subbarra-buscar {
+    display: flex; align-items: center; gap: 7px; height: 30px; box-sizing: border-box; padding: 0 10px 0 12px;
+    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 20px;
+    color: rgba(255,255,255,.55);
+  }
+  .subbarra-buscar:focus-within { background: rgba(255,255,255,.14); border-color: rgba(255,255,255,.4); color: #fff; }
+  .subbarra-buscar svg { flex: 0 0 auto; }
+  .subbarra-buscar input {
+    flex: 1 1 auto; min-width: 0; border: none; outline: none; background: none; color: #fff;
+    font-size: 12px; font-family: inherit;
+  }
+  .subbarra-buscar input::placeholder { color: rgba(255,255,255,.5); }
+  .subbarra-buscar .menu-rapido-limpiar { background: rgba(255,255,255,.2); color: #fff; }
+
+  .subbarra-boton {
+    background: rgba(255,255,255,.1); border: none; color: #fff; height: 30px; border-radius: 15px; flex: 0 0 auto;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 11px;
+    font-size: 12px; font-weight: 600; white-space: nowrap;
+  }
+  .subbarra-boton:hover { background: rgba(255,255,255,.22); }
+  .subbarra-boton.redondo { width: 30px; padding: 0; }
+  .subbarra-conteo .topbar-refresco-conteo { margin-left: 2px; }
+
+  /* Ventanas más estrechas: primero se recoge el resumen, luego el texto
+     de los botones; en el móvil la franja se parte en dos líneas. */
+  @media (max-width: 1500px) {
+    .subbarra-res { font-size: 0; gap: 0; }
+    .subbarra-resumen { gap: 5px; }
+  }
+  @media (max-width: 1200px) {
+    .subbarra-boton:not(.redondo) span { display: none; }
+    .subbarra-boton:not(.redondo) { width: 30px; padding: 0; }
+    .subbarra-buscar-slot { flex-basis: 170px; }
+  }
+  @media (max-width: 980px) {
+    .subbarra-conteo { flex-wrap: wrap; row-gap: 6px; }
+    .subbarra-centro { order: -1; flex: 1 1 100%; justify-content: center; }
+    .subbarra-conteo .topbar-fecha { font-size: 16px; }
+  }
+  @media (max-width: 700px) {
+    .subbarra-conteo { padding: 6px 12px; }
+    .subbarra-resumen, .subbarra-sep { display: none; }
+    .subbarra-conteo .topbar-fecha { font-size: 14px; }
+    /* CONTEO ESPECIAL: solo el icono (el texto sale al pulsarlo/pasar por encima). */
+    .subbarra-conteo .topbar-conteo-especial { padding: 5px 7px; }
+    .subbarra-conteo .topbar-conteo-especial span { display: none; }
+    .subbarra-centro { gap: 4px; }
+    .subbarra-fecha-btn { padding: 4px 4px; gap: 5px; }
+    .subbarra-fecha-btn svg { width: 15px; height: 15px; }
+    .subbarra-flecha { width: 26px; height: 26px; }
+    .subbarra-conteo .subbarra-imprimir { width: 28px; height: 28px; }
+    .subbarra-conteo .topbar-fecha { font-size: 13.5px; letter-spacing: 0; }
+    /* Segunda fila: Hoy/Mañana a la izquierda y el buscador ocupa el resto. */
+    .subbarra-izq { flex: 0 0 auto; }
+    .subbarra-der { flex: 1 1 0; }
+    .subbarra-buscar-slot { flex: 1 1 auto; }
+  }
+
   /* ---------- VISTAS "INICIO" Y "CONFIGURACIÓN" ---------- */
   .vista-wrap { display: flex; flex-direction: column; gap: 18px; max-width: 760px; }
 
@@ -437,6 +646,17 @@
   }
   .inicio-card-header h2 { margin: 0; font-size: 14px; color: var(--navy); }
   .inicio-card-fecha { font-size: 11px; font-weight: 600; color: var(--ink-soft); text-transform: capitalize; }
+  /* Contadores por estado en la línea del título (pulsar = filtrar). Mismos
+     colores que las pastillas (.inicio-pill-*). */
+  .inicio-contadores { display: flex; flex-wrap: wrap; gap: 5px; margin-right: auto; align-self: center; }
+  .inicio-contador {
+    display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 999px;
+    border: 1px solid transparent; font-family: inherit; font-size: 11.5px; font-weight: 700; white-space: nowrap; cursor: pointer;
+  }
+  .inicio-contador b { font-size: 12.5px; font-weight: 800; }
+  .inicio-contador:hover { filter: brightness(.96); border-color: currentColor; }
+  .inicio-contador.activo { border-color: currentColor; box-shadow: inset 0 0 0 1px currentColor; }
+  .inicio-contador-x { font-size: 10px; margin-left: 2px; }
   .inicio-card-vacio { padding: 18px 4px 22px; color: var(--ink-soft); font-size: 13px; text-align: center; }
 
   /* Tabla ruta x 60/PTA/CART. + estado. Filas con grid para que las tres
@@ -488,6 +708,116 @@
   }
   .inicio-badge-ubicacion svg { flex-shrink: 0; }
   .inicio-tc-col { display: flex; align-items: center; justify-content: center; }
+  /* Inicio en 3 columnas por nave (GAITE | PTA | CARTAMA) dentro de cada
+     tarjeta; AMBAS NAVES debajo a todo el ancho. */
+  .inicio-naves3 { display: grid; grid-template-columns: repeat(var(--naves-cols, 3), minmax(0, 1fr)); gap: 10px; padding-top: 6px; }
+  .inicio-nave-col { min-width: 0; border: 1px solid var(--line); border-top: 3px solid var(--nave-c); border-radius: 8px; padding: 0 6px 4px; }
+  .inicio-nave-titulo {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    margin: 0 -6px 4px; padding: 5px 8px; background: var(--nave-bg);
+  }
+  .inicio-nave-nombre { font-size: 11.5px; font-weight: 800; letter-spacing: .06em; color: var(--nave-c); }
+  .inicio-nave-total {
+    font-size: 10px; font-weight: 700; color: var(--nave-c); white-space: nowrap;
+    background: #fff; border: 1px solid currentColor; border-radius: 999px; padding: 0 8px;
+  }
+  .inicio-nave-total b { font-size: 11.5px; font-weight: 800; }
+  .inicio-nave-gaite   { --nave-c: #1d4ed8; --nave-bg: #eaf1fd; }
+  .inicio-nave-pta     { --nave-c: #b45309; --nave-bg: #fdf3e4; }
+  .inicio-nave-cartama { --nave-c: #047857; --nave-bg: #e8f6ef; }
+  .inicio-nave-ambas   { --nave-c: #6d28d9; --nave-bg: #f1ebfd; }
+  .inicio-nave-ancha { margin-top: 10px; }
+  .inicio-nave-ancha-filas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 16px; }
+  /* Scroll por nave: la tarjeta no pasa de la pantalla (max-height de
+     .inicio-card) y lo que hace scroll es la lista de cada columna; el
+     título de la nave y la cabecera Ruta/60/PTA/CART. se quedan fijos. */
+  .inicio-tabla-naves { overflow: hidden; }
+  .inicio-naves3 { flex: 1 1 auto; min-height: 0; grid-template-rows: minmax(0, 1fr); }
+  .inicio-nave-col { display: flex; flex-direction: column; min-height: 0; }
+  .inicio-nave-col .inicio-nf-cab { flex-shrink: 0; }
+  .inicio-nave-lista { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .inicio-nave-ancha { flex: 0 0 auto; max-height: 34%; }
+  .inicio-nave-ancha .inicio-nave-lista { align-content: start; }
+  .inicio-tabla-naves.solo-ambas .inicio-nave-ancha { max-height: none; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin-top: 6px; }
+  /* Botón «Naves» de la cabecera de cada tarjeta y su desplegable. */
+  .inicio-btn-naves {
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 24px; min-width: 26px; padding: 0 6px; align-self: center; flex-shrink: 0;
+    border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--navy);
+    font-family: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+  /* Para que el botón de naves quepa en la línea del título: la fecha
+     cede si falta sitio. */
+  .inicio-card-header:has(.inicio-btn-naves) { flex-wrap: nowrap; }
+  .inicio-card-header:has(.inicio-btn-naves) .inicio-card-fecha { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .inicio-card-header:has(.inicio-btn-naves) h2 { flex-shrink: 0; }
+  .inicio-card-header:has(.inicio-btn-naves) .inicio-contadores { flex-wrap: nowrap; }
+  .inicio-btn-naves:hover { background: #f2f4f8; }
+  .inicio-btn-naves.personalizada { border-color: var(--prevision); color: var(--prevision); background: #e6eefb; }
+  .inicio-btn-naves b { font-weight: 800; }
+  .inicio-selector-naves {
+    position: absolute; z-index: 3000; min-width: 190px; background: #fff; border-radius: 10px;
+    border: 1px solid var(--line); box-shadow: 0 16px 34px -14px rgba(10,18,32,.45); padding: 8px;
+  }
+  .isn-titulo { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-soft); padding: 2px 6px 6px; }
+  .isn-op { display: flex; align-items: center; gap: 8px; padding: 7px 6px; border-radius: 7px; cursor: pointer; font-size: 12px; font-weight: 800; letter-spacing: .04em; color: var(--nave-c); }
+  .isn-op:hover { background: var(--nave-bg); }
+  .isn-op input { width: 15px; height: 15px; margin: 0; accent-color: var(--nave-c); cursor: pointer; }
+  .isn-punto { width: 8px; height: 8px; border-radius: 50%; background: var(--nave-c); }
+  .isn-gaite   { --nave-c: #1d4ed8; --nave-bg: #eaf1fd; }
+  .isn-pta     { --nave-c: #b45309; --nave-bg: #fdf3e4; }
+  .isn-cartama { --nave-c: #047857; --nave-bg: #e8f6ef; }
+  .isn-ambas   { --nave-c: #6d28d9; --nave-bg: #f1ebfd; }
+  .isn-pie { font-size: 10px; color: var(--ink-soft); padding: 6px 6px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
+  /* Bienvenida de Inicio (primera vez). Ocupa las dos columnas. */
+  .inicio-bienvenida {
+    grid-column: 1 / -1; background: var(--panel); border-radius: var(--radius);
+    box-shadow: 0 14px 30px -18px rgba(10,18,32,.5); padding: 44px 24px 40px; text-align: center;
+  }
+  .inicio-bienvenida-icono {
+    width: 56px; height: 56px; margin: 0 auto 16px; border-radius: 14px; display: flex; align-items: center; justify-content: center;
+    background: #e3eefa; color: var(--prevision);
+  }
+  .inicio-bienvenida h2 { margin: 0 0 10px; font-size: 19px; color: var(--navy); }
+  .inicio-bienvenida p { margin: 0 auto 22px; max-width: 520px; font-size: 13.5px; line-height: 1.55; color: var(--ink-soft); }
+  .inicio-bienvenida-botones { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+  .ib-btn {
+    display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 16px; border-radius: 8px;
+    border: 1px solid #b9c4d6; background: #fff; color: var(--navy); font-family: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .ib-btn:hover { background: #f2f4f8; }
+  .ib-btn-primario { background: var(--prevision); border-color: var(--prevision); color: #fff; }
+  .ib-btn-primario:hover { background: var(--prevision); filter: brightness(.93); }
+  .ib-btn:disabled { opacity: .6; cursor: default; }
+  .ib-naves { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin: 0 0 24px; }
+  .ib-nave {
+    display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 9px; cursor: pointer;
+    border: 1.5px solid var(--line); border-top: 3px solid var(--nave-c); background: #fff;
+    font-size: 12.5px; font-weight: 800; letter-spacing: .04em; color: var(--nave-c);
+  }
+  .ib-nave:has(input:checked) { background: var(--nave-bg); border-color: var(--nave-c); }
+  .ib-nave input { width: 16px; height: 16px; margin: 0; accent-color: var(--nave-c); cursor: pointer; }
+  .inicio-nave-vacia { padding: 10px 0; text-align: center; font-size: 11px; color: var(--ink-soft); }
+  .inicio-nf { padding: 5px 2px 4px; border-bottom: 1px solid var(--line); }
+  .inicio-nf:last-child { border-bottom: none; }
+  .inicio-nf-linea {
+    display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 19px) 68px; align-items: center; gap: 2px;
+  }
+  .inicio-nf-cab {
+    padding: 0 2px 3px; border-bottom: 1px solid var(--line); font-size: 8.5px; font-weight: 800;
+    text-transform: uppercase; letter-spacing: .03em; color: var(--ink-soft);
+  }
+  .inicio-nf-cab > div:not(:first-child) { text-align: center; }
+  .inicio-nf-nombre {
+    display: block; width: 100%; background: none; border: none; padding: 0; margin: 0 0 2px; font: inherit; text-align: left;
+    cursor: pointer; font-size: 10.5px; font-weight: 700; color: var(--ink); line-height: 1.2;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .inicio-nf-nombre:hover { text-decoration: underline; }
+  .inicio-nf-hora { font-size: 9.5px; font-weight: 700; color: var(--prevision); }
+  .inicio-nf .inicio-check-circle { width: 15px; height: 15px; }
+  .inicio-nf .inicio-check-circle svg { width: 9px; height: 9px; }
+  .inicio-nf-estado { display: flex; justify-content: flex-end; }
+  .inicio-nf .inicio-pill { font-size: 9px; padding: 2px 0; width: 66px; text-align: center; white-space: nowrap; }
   .inicio-tc-pill-col { display: flex; align-items: center; justify-content: center; margin-left: 10px; }
 
   .inicio-check-circle {
@@ -510,6 +840,15 @@
   .inicio-pill-ajustada { background: #e4eefb; color: #2f5fa8; }
   .inicio-pill-prevision { background: #dff3f5; color: #1f7f8c; }
   .inicio-pill-definitivo { background: var(--ok); color: #fff; }
+  /* «Carga ajustada» / «Carga sin ajustar» se pueden pulsar: abren la
+     carga del camión sin salir de Inicio (ver abrirCargaDesdeInicio_). */
+  .inicio-pill-btn {
+    border: 1px solid transparent; font-family: inherit; line-height: inherit;
+    cursor: pointer; transition: filter .15s, border-color .15s, box-shadow .15s;
+  }
+  .inicio-pill-btn:hover { filter: brightness(.95); border-color: currentColor; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .inicio-pill-btn:active { transform: scale(.97); }
+  .inicio-pill-btn:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 
   /* La insignia de versión, sobre la foto de portada, queda fija en la
      esquina de la pantalla en vez de en el flujo normal (que la dejaría
@@ -704,6 +1043,10 @@
   }
   .festivos-item.cierre { background: #fceded; }
   .festivos-item.cambio { background: #eaf1fc; }
+  .festivos-item.cambio.puntual { background: #e6f4ee; }
+  .festivos-item.cambio.puntual .festivos-item-icon { background: #c9e8d9; color: #1e6b4f; }
+  .festivos-item.cambio.puntual .festivos-item-tag,
+  .festivos-item.cambio.puntual .festivos-item-texto { color: #1e6b4f; }
   .festivos-item-icon {
     width: 19px; height: 19px; border-radius: 6px; flex-shrink: 0; margin-top: 1px;
     display: flex; align-items: center; justify-content: center; background: #e4e8f0; color: var(--navy);
@@ -745,6 +1088,12 @@
     overflow-y: auto; min-height: 160px;
     padding-right: 6px; margin-right: -6px;
   }
+  /* Vista en columnas: no se desplaza toda la lista, sino cada día por su
+     cuenta (la cabecera de cada día se queda fija arriba). */
+  #festivos-lista.festivos-con-columnas { overflow: hidden; display: flex; flex-direction: column; padding-right: 0; margin-right: 0; }
+  #festivos-lista.festivos-con-columnas .festivos-semana { flex: 1 1 auto; min-height: 0; }
+  #festivos-lista.festivos-con-columnas .festivos-dia-col { min-height: 0; }
+  #festivos-lista.festivos-con-columnas .festivos-dia-col-items { overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
 
   @media (max-width: 700px) {
     .festivos-filtros-fila { flex-direction: column; align-items: stretch; }
@@ -903,6 +1252,20 @@
   }
   .modal-box.anadir-tienda-modal .modal-plantilla-tienda-item { box-shadow: inset -1px -1px 0 var(--line); }
   .modal-plantilla-marcar { display: flex; gap: 14px; margin-top: 8px; font-size: 12.5px; }
+  /* "Añadir ruta nueva" en un conteo especial: otra salida de una agrupación
+     que ya está ese día (aviso, ubicación/hora en una fila, tiendas y resumen). */
+  .modal-otra-salida-aviso {
+    margin: -4px 0 14px; border: 1px solid #f3d38a; background: #fffaf0; border-radius: 10px;
+    padding: 10px 12px; font-size: 12.5px; line-height: 1.45; color: #7a4b00;
+  }
+  .modal-ruta-ubic-hora { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .modal-otra-salida-de { font-weight: 500; color: var(--ink-soft); text-transform: none; letter-spacing: 0; }
+  .modal-plantilla-lista-tiendas.modal-otra-salida-lista {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 0; background: #fff; max-height: max(180px, calc(100vh - 560px));
+  }
+  .modal-otra-salida-lista .modal-plantilla-tienda-item { box-shadow: inset -1px -1px 0 var(--line); }
+  .modal-otra-salida-resumen { font-size: 12.5px; color: var(--ink); background: #f6f7fa; border-radius: 10px; padding: 8px 12px; line-height: 1.5; }
+  @media (max-width: 480px) { .modal-ruta-ubic-hora, .modal-plantilla-lista-tiendas.modal-otra-salida-lista { grid-template-columns: 1fr; } }
   .modal-plantilla-marcar .modal-plantilla-ver-todas { margin-left: auto; }
   .modal-plantilla-tienda-vacio { background: #fff; padding: 14px 10px; font-size: 12.5px; color: var(--ink-soft); text-align: center; }
   .modal-link-btn {
@@ -1088,6 +1451,12 @@
     overflow-y: auto; min-height: 160px;
     padding-right: 6px; margin-right: -6px;
   }
+  /* Igual en "Rutas y tiendas": título, días y buscador fijos; solo se
+     desplaza la lista de agrupaciones. */
+  #plantilla-lista {
+    overflow-y: auto; min-height: 160px;
+    padding-right: 6px; margin-right: -6px;
+  }
 
   /* ---------- CONFIGURACIÓN: "Plantilla conteos" ---------- */
   /* La fila de días (LUNES, MARTES...) se queda pegada justo debajo de la
@@ -1170,6 +1539,45 @@
     padding: 5px 10px; font-size: 12px; font-weight: 600;
   }
   .plantilla-aviso-especial-eliminar:hover { background: #fceded; }
+
+  /* Eliminar agrupación con palets ya contados */
+  .elim-conteos-aviso {
+    background: #fdf5e9; border: 1px solid #e9c48f; color: #6b4410;
+    border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 13px;
+  }
+  .elim-conteos-titulo { display: flex; align-items: center; gap: 7px; font-weight: 700; margin-bottom: 6px; }
+  .elim-conteos-titulo svg { flex: 0 0 auto; color: var(--amber-dark); }
+  .elim-conteos-lista { list-style: none; margin: 0; padding: 0; }
+  .elim-conteos-lista li { padding: 6px 0; border-top: 1px solid #f0dcbc; }
+  .elim-conteos-lista li:first-child { border-top: none; }
+  .elim-conteos-fila { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; }
+  .elim-conteos-fecha { font-weight: 400; opacity: .85; }
+  .elim-conteos-valores { white-space: nowrap; }
+  .elim-conteos-destino { font-size: 12px; margin-top: 2px; }
+  .elim-conteos-nota { font-size: 12px; margin-top: 6px; }
+  .elim-conteos-pregunta { font-size: 13px; color: var(--ink-soft); margin-bottom: 8px; }
+  .elim-conteos-choques li { font-size: 13px; }
+
+  /* Palets en espera (de agrupaciones eliminadas) en "Rutas y tiendas" */
+  .plantilla-aviso-espera {
+    background: #fdf5e9; border: 1px solid #e9c48f; color: #6b4410;
+    border-radius: 10px; padding: 10px 14px; margin-bottom: 14px; font-size: 13px;
+  }
+  .plantilla-aviso-espera-titulo { display: flex; align-items: center; gap: 7px; font-weight: 700; }
+  .plantilla-aviso-espera-titulo svg { flex: 0 0 auto; color: var(--amber-dark); }
+  .plantilla-aviso-espera-texto { font-size: 12px; margin: 3px 0 6px; }
+  .plantilla-aviso-espera ul { margin: 0 0 8px; padding-left: 18px; }
+  .plantilla-aviso-espera li { padding: 2px 0; }
+  .plantilla-aviso-espera .espera-origen, .plantilla-aviso-espera .espera-sin { opacity: .8; font-size: 12px; }
+  .plantilla-aviso-espera .espera-destino { font-weight: 600; }
+  .plantilla-aviso-espera-acciones { display: flex; gap: 8px; flex-wrap: wrap; }
+  .plantilla-aviso-espera-acciones button {
+    border-radius: 7px; padding: 6px 12px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .plantilla-aviso-espera-acciones .espera-pasar { border: 1px solid var(--navy); background: var(--navy); color: #fff; }
+  .plantilla-aviso-espera-acciones .espera-pasar:disabled { opacity: .6; cursor: default; }
+  .plantilla-aviso-espera-acciones .espera-descartar { border: 1px solid #e3b4b4; background: #fff; color: var(--danger); }
+  .plantilla-aviso-espera-acciones .espera-descartar:hover { background: #fceded; }
 
   /* Aviso arriba del conteo cuando ese día usa una plantilla especial */
   .aviso-conteo-especial {
@@ -1353,6 +1761,7 @@
   }
   .plantilla-chip.chip-viernes { --chip-c: var(--viernes); --chip-bg: var(--viernes-suave); --chip-borde: var(--viernes-borde); }
   .plantilla-chip.chip-domingo { --chip-c: var(--domingo); --chip-bg: var(--domingo-suave); --chip-borde: var(--domingo-borde); }
+  .plantilla-chip.chip-facturar { --chip-c: #6a3fc4; --chip-bg: #f1ebfc; --chip-borde: #cdbdf3; }
   .plantilla-chip:hover:not(:disabled) { border-color: var(--chip-borde); color: var(--chip-c); }
   .plantilla-chip.activo { background: var(--chip-bg); border-color: var(--chip-borde); color: var(--chip-c); }
   .plantilla-chip:disabled { cursor: default; }
@@ -1636,6 +2045,22 @@
     background: none; border: none; color: var(--ink-soft); border-radius: 6px; padding: 6px; flex-shrink: 0;
   }
   .plantilla-tienda-mover:hover { background: #eef1f7; color: var(--navy); }
+  /* Conteo especial: botón «Doble salida» (copiar la tienda a otra agrupación ese día). */
+  .plantilla-tienda-doble {
+    background: none; border: none; color: var(--ink-soft); border-radius: 6px; padding: 6px; flex-shrink: 0;
+  }
+  .plantilla-tienda-doble:hover { background: #eef1f7; color: var(--navy); }
+  .plantilla-doble-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .plantilla-doble-pill {
+    border: 1px solid var(--line); background: #f9fafb; border-radius: 8px; padding: 9px 6px;
+    font-size: 13px; font-weight: 700; color: var(--ink-soft); font-family: inherit; cursor: pointer;
+  }
+  .plantilla-doble-pill:hover:not(.activa) { background: #f0f2f6; }
+  .plantilla-doble-pill.activa { background: var(--navy); border-color: var(--navy); color: #fff; }
+  .plantilla-doble-pill.fija { opacity: .55; cursor: not-allowed; }
+  .plantilla-doble-resumen { margin-top: 12px; background: #f4f6fa; border-radius: 8px; padding: 9px 11px; font-size: 13px; color: var(--ink); line-height: 1.5; }
+  .plantilla-doble-resumen:empty { display: none; }
+  .plantilla-doble-resumen .nota { color: var(--ink-soft); font-size: 12px; margin-top: 4px; }
   /* Botón de lápiz "Editar tienda" (límite, número y nombre), justo al
      lado del de eliminar. */
   .plantilla-tienda-editar {
@@ -1669,7 +2094,9 @@
   /* El contenido en sí se limita a un ancho legible y se centra dentro de su
      columna, para que no quede estirado de pared a pared en pantallas anchas. */
   .col-contenido > * { max-width: 1120px; margin: 0 auto; }
-  .col-sidebar { position: sticky; top: var(--topbar-h); display: flex; flex-direction: column; gap: 16px; }
+  /* Al hacer scroll se quedan con el mismo hueco bajo la cabecera que sin
+     scroll (el padding de arriba de main), en vez de pegarse a ella. */
+  .col-sidebar { position: sticky; top: calc(var(--topbar-h) + 24px); display: flex; flex-direction: column; gap: 16px; }
 
   @media (max-width: 1600px) {
     .layout-grid { grid-template-columns: 300px minmax(0, 1fr) 340px; gap: 24px; }
@@ -1769,7 +2196,7 @@
      de la parte visible, así que no había forma de llegar a las últimas
      agrupaciones. Con el scroll en la columna entera, siempre se puede
      bajar hasta el final se vea donde se vea. */
-  .col-calendario { max-height: calc(100vh - 96px); overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
+  .col-calendario { max-height: calc(100vh - var(--topbar-h) - 48px); overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
 
   /* ---------- ACCESO RÁPIDO A AGRUPACIONES ---------- */
   .menu-rapido-panel {
@@ -1806,8 +2233,27 @@
   .menu-rapido-item.estado-progreso .dot { background: var(--amber); }
   .menu-rapido-item.estado-prevision .dot { background: var(--prevision); }
   .menu-rapido-item.estado-enviado .dot { background: var(--ok); }
+  /* Conteo bloqueado por la carga: el punto pasa a ser un candado del mismo color. */
+  .menu-rapido-item .dot.candado { width: 12px; height: 12px; margin: 0 -2px; border-radius: 0; background: none; color: #a3abb8; display: inline-flex; align-items: center; justify-content: center; }
+  .menu-rapido-item .dot.candado svg { display: block; }
+  .menu-rapido-item.estado-progreso .dot.candado { background: none; color: var(--amber); }
+  .menu-rapido-item.estado-prevision .dot.candado { background: none; color: var(--prevision); }
+  .menu-rapido-item.estado-enviado .dot.candado { background: none; color: var(--ok); }
   .menu-rapido-item .titulo { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .menu-rapido-item .count { font-size: 11px; color: var(--ink-soft); flex-shrink: 0; }
+  /* Ventana estrecha (una sola columna): el acceso rápido no ocupa toda la
+     pantalla con su propio scroll; las agrupaciones se reparten en varias
+     columnas y el conteo queda justo debajo. */
+  @media (max-width: 980px) {
+    .col-calendario { max-height: none; overflow: visible; padding-right: 0; }
+    .menu-rapido-panel { padding: 12px 14px; }
+    .menu-rapido-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 2px 10px; }
+    .menu-rapido-item { min-width: 0; padding: 5px 8px; }
+    .menu-rapido-vacio, .menu-rapido-sin-resultados { grid-column: 1 / -1; }
+  }
+  @media (max-width: 600px) {
+    .menu-rapido-body { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+  }
 
   /* ---------- RESUMEN RÁPIDO DEL DÍA ---------- */
   .resumen-panel {
@@ -1879,7 +2325,7 @@
   .seccion-panel {
     background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
     margin-bottom: 16px; overflow: hidden;
-    scroll-margin-top: var(--topbar-h);
+    scroll-margin-top: calc(var(--topbar-h) + 16px);
   }
   .seccion-panel.estado-progreso { border-left: 4px solid var(--amber); }
   .seccion-panel.estado-enviado { border-left: 4px solid var(--ok); }
@@ -1960,6 +2406,20 @@
     min-width: 316px; flex-shrink: 0; margin-left: 12px;
   }
   @container (max-width: 989px) { .seccion-header-controles { min-width: 0; } }
+  /* PC: los botones (camión, email, descargas, verificar, candado) arriba y
+     los contadores (Viernes, Domingo, palets) en una fila debajo, alineados
+     a la derecha. El bloque mide solo lo que ocupan, así la ubicación, el
+     estado y las pestañas quedan más hacia el centro. */
+  .seccion-header-contadores, .seccion-header-botones { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  @media (min-width: 701px) {
+    .seccion-header-controles { flex-direction: column; align-items: flex-end; justify-content: center; gap: 6px; min-width: 0; }
+    .seccion-header-botones { order: 1; }
+    .seccion-header-contadores { order: 2; }
+  }
+  /* En el móvil, todo en una sola fila como antes. */
+  @media (max-width: 700px) {
+    .seccion-header-contadores, .seccion-header-botones { display: contents; }
+  }
   .seccion-header-top .btn-toggle-colapsar {
     display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-left: auto;
     width: 28px; height: 28px; border-radius: 7px; border: none; background: none; cursor: pointer; padding: 0;
@@ -2149,6 +2609,28 @@
   .menu-envios .btn-header-definitivo:hover { background: #fdf6ea; color: var(--ink); }
   .menu-envios .btn-header-informatica:hover { background: #eef1f5; }
   .menu-envios button:disabled { opacity: .45; cursor: not-allowed; background: none; }
+  /* «Facturar» (email aparte a contabilidad), debajo de los envíos a la agencia. */
+  .menu-envios-sep { height: 1px; background: var(--line); margin: 4px 6px; }
+  .menu-envios .btn-header-facturar {
+    display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+    background: none; border: none; border-radius: 8px; padding: 9px 12px;
+    font-size: 13px; font-weight: 700; color: var(--ink); cursor: pointer;
+  }
+  .menu-envios .btn-header-facturar svg { color: #6a3fc4; flex-shrink: 0; }
+  .menu-envios button.btn-header-facturar:hover { background: #f4effd; }
+  .menu-envios .btn-header-facturar .txt { display: flex; flex-direction: column; line-height: 1.2; }
+  .menu-envios .btn-header-facturar small { font-size: 11px; font-weight: 600; color: var(--ink-soft); margin-top: 2px; }
+  .menu-envios .btn-header-facturar.sin-ajustar { color: var(--ink-soft); }
+  .menu-envios .btn-header-facturar.sin-ajustar svg { color: #b4a6d6; }
+  .menu-facturar-fila { display: flex; align-items: center; gap: 4px; }
+  .menu-envios .btn-header-facturar.enviada { cursor: default; flex: 1; }
+  .menu-envios .btn-header-facturar.enviada svg { color: var(--ok); }
+  .menu-envios .btn-header-facturar.enviada small { color: var(--ok); }
+  .menu-envios .btn-ver-facturacion {
+    flex: none; width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line);
+    background: #fff; color: var(--navy); display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .menu-envios .btn-ver-facturacion:hover { background: #eef1f5; }
   .menu-envios-aviso {
     margin: 4px 6px 2px; padding: 6px 8px; border-radius: 7px; background: #f6f7f9;
     color: var(--ink-soft); font-size: 11.5px; font-weight: 600;
@@ -2245,6 +2727,22 @@
   .aviso-carga-bloqueada b { font-weight: 800; }
   .aviso-carga-texto { flex: 1 1 auto; min-width: 0; }
   .aviso-carga-accion { font-size: 11.5px; font-weight: 700; color: var(--danger); white-space: nowrap; }
+  /* Aviso: otra persona cambió la misma casilla (ver avisarConflictosConteo_). */
+  .conflictos-conteo { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 4px 0 6px; }
+  .conflictos-conteo th { text-align: left; color: var(--ink-soft); font-size: 11.5px; text-transform: uppercase; letter-spacing: .3px; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  .conflictos-conteo td { padding: 10px 6px; border-top: 1px solid #f0f0f0; vertical-align: middle; }
+  .conflictos-conteo tbody tr:first-child td { border-top: none; }
+  .conflictos-conteo .cc-tienda { font-weight: 700; }
+  .conflictos-conteo .cc-num { font-size: 16px; }
+  .conflictos-conteo .cc-tuyo { color: #1d4ed8; }
+  .conflictos-conteo .cc-quien { font-size: 11.5px; color: var(--ink-soft); }
+  .conflictos-conteo .cc-accion { text-align: right; }
+  .conflictos-conteo .cc-dejar { border: 1px solid #d1d5db; background: #fff; border-radius: 7px; padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .conflictos-conteo .cc-dejar:disabled { opacity: .7; cursor: default; }
+
+  /* Mientras otra persona tiene abierta la ventana de "Ajustar carga". */
+  .aviso-carga-bloqueada.ajustando { background: #eef2fb; color: #1f3a6b; }
+  .aviso-carga-bloqueada.ajustando .aviso-carga-accion { color: #1f3a6b; }
 
   /* Modal del candado (ver mostrarModalCandado_ en conteos-panel.js). */
   .candado-modal { display: flex; flex-direction: column; gap: 14px; }
@@ -2322,6 +2820,10 @@
   table.conteo.conteo-ajustado .btn-cerrar-tienda,
   table.conteo.conteo-ajustado .btn-reabrir { visibility: hidden; }
   table.conteo.conteo-ajustado .diff-nota.ajuste { color: var(--prevision); }
+  /* Globo con los palets que se quitan, en la esquina de la casilla
+     ajustada (no mueve la casilla ni cambia el alto de la fila). */
+  table.conteo.conteo-ajustado .celda-ajuste-wrap { position: relative; display: inline-block; }
+  table.conteo.conteo-ajustado .celda-quitado { position: absolute; top: -8px; right: -10px; min-width: 22px; padding: 1px 5px; border-radius: 999px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 800; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px #fff; pointer-events: none; }
 
   /* Botón "GUARDAR CONTEO": ya NO se autoguarda al escribir (ver
      marcarCambiosSinGuardar_ / autoguardarSeccion en el JS). Este botón
@@ -2444,9 +2946,15 @@
      fila-cabecera propia justo encima del grupo, con los nombres de las
      tiendas que comparten esa ruta y el contador en vivo. */
   table.conteo tbody tr.fila-grupo-ruta td { border-bottom-color: transparent; position: relative; }
+  /* La barra va DENTRO de la celda (left: 0): con left: -6px quedaba fuera
+     del recorte de la tabla y no se veía, y la tienda suelta que va justo
+     debajo de un grupo parecía seguir dentro de él. */
   table.conteo tbody tr.fila-grupo-ruta td.nombre::before {
-    content: ''; position: absolute; left: -6px; top: 0; bottom: 0; width: 4px; background: var(--amber);
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--amber);
   }
+  table.conteo tbody tr.fila-grupo-ruta td.nombre,
+  table.conteo tbody tr.fila-grupo-header td:first-child { padding-left: 16px; }
+  table.conteo tbody tr.fila-grupo-ruta.fila-grupo-alerta td.nombre::before { background: var(--danger); }
   table.conteo tbody tr.fila-grupo-ruta.fila-grupo-ultima td { border-bottom: 3px solid var(--amber-dark); }
   table.conteo tbody tr.fila-grupo-ruta.fila-grupo-ultima td.nombre::before { bottom: -3px; border-bottom-left-radius: 3px; border-bottom-right-radius: 3px; }
   table.conteo tbody tr.fila-grupo-ruta.fila-grupo-alerta.fila-grupo-ultima td { border-bottom-color: var(--danger); }
@@ -2456,8 +2964,8 @@
     border-top: 3px solid var(--amber-dark); border-bottom-color: transparent;
     padding: 7px 10px 6px; position: relative; background: #fff8ec;
   }
-  table.conteo tbody tr.fila-grupo-header td::before {
-    content: ''; position: absolute; left: -6px; top: 0; bottom: 0; width: 4px; background: var(--amber);
+  table.conteo tbody tr.fila-grupo-header td:first-child::before {
+    content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--amber);
     border-top-left-radius: 3px; border-top-right-radius: 3px;
   }
   table.conteo tbody tr.fila-grupo-header .grupo-header {
@@ -2471,7 +2979,7 @@
   table.conteo tbody tr.fila-grupo-header .grupo-header-chip.nota-grupo-aviso { background: #fbe6c4; }
   table.conteo tbody tr.fila-grupo-header .grupo-header-chip.nota-grupo-alerta { background: var(--danger); color: #fff; }
   table.conteo tbody tr.fila-grupo-header.fila-grupo-header-alerta td { background: #fbdada; border-top-color: var(--danger); }
-  table.conteo tbody tr.fila-grupo-header.fila-grupo-header-alerta td::before { background: var(--danger); }
+  table.conteo tbody tr.fila-grupo-header.fila-grupo-header-alerta td:first-child::before { background: var(--danger); }
   table.conteo tbody tr.fila-grupo-header.fila-grupo-header-aviso td { background: #fbe6c4; }
   table.conteo td.limite { font-family: var(--mono); color: var(--ink-soft); }
   table.conteo input.celda {
@@ -2498,10 +3006,9 @@
   table.conteo input.celda-total-visual:focus { box-shadow: none; }
   table.conteo input.celda-total-visual:disabled { background: #eef1f7; color: var(--navy); opacity: .6; }
 
-  table.conteo tr.fila-aviso input.celda { border-color: var(--amber); background: #fdf6ea; }
+  /* Por encima del límite solo se pinta la casilla TOTAL (no toda la fila). */
   table.conteo tr.fila-aviso input.celda-total,
   table.conteo tr.fila-aviso input.celda-total-visual { background: var(--amber); color: #2a1c04; border-color: var(--amber-dark); }
-  table.conteo tr.fila-alerta input.celda { border-color: var(--danger); background: #fceded; color: var(--danger); }
   table.conteo tr.fila-alerta input.celda-total,
   table.conteo tr.fila-alerta input.celda-total-visual { background: var(--danger); color: #fff; border-color: var(--danger); }
 
@@ -2567,6 +3074,12 @@
      las columnas que rellena la otra agrupación en gris azulado y sin
      poder escribir en ellas. */
   table.conteo tr.fila-doble-salida { background: #f3f7fd !important; }
+  /* Tienda puntual (solo sale ese día por esta agrupación). */
+  table.conteo td.nombre .aviso-tienda-puntual {
+    font-weight: 700; font-size: 10px; color: #1e6b4f; margin-left: 6px; vertical-align: 1px;
+    background: #dcf1e7; border-radius: 5px; padding: 1px 6px; display: inline-block;
+    white-space: nowrap; cursor: help; letter-spacing: .02em;
+  }
   table.conteo td.nombre .aviso-doble-salida {
     font-weight: 700; font-size: 10px; color: #1f4e8c; margin-left: 6px; vertical-align: 1px;
     background: #e3ecf9; border-radius: 5px; padding: 1px 6px; display: inline-block;
@@ -2642,6 +3155,17 @@
     display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700;
     color: #1d4ed8; background: #eef4ff; border-radius: 20px; padding: 4px 10px; margin-bottom: 10px;
   }
+  /* "MODO EDICIÓN" en grande, en medio del hueco libre de la cabecera. */
+  .modal-envio-cabecera.con-extra .modal-envio-cabecera-texto { flex: 0 1 auto; }
+  .modal-modo-edicion.en-cabecera {
+    margin: 0 auto; align-self: center; font-size: 17px; padding: 9px 20px; gap: 9px; border-radius: 24px;
+    border: 1.5px solid #bcd0fb; letter-spacing: .3px; text-transform: uppercase; white-space: nowrap; flex-shrink: 0;
+  }
+  .modal-modo-edicion.en-cabecera svg { width: 17px; height: 17px; }
+  @media (max-width: 700px) {
+    .modal-envio-cabecera.con-extra { flex-wrap: wrap; }
+    .modal-modo-edicion.en-cabecera { margin: 8px auto 0; font-size: 14px; padding: 6px 14px; }
+  }
   .modal-box h3 { margin: 0 0 8px; font-size: 16px; padding-right: 26px; }
   .modal-box p { margin: 0 0 16px; color: var(--ink-soft); font-size: 14px; line-height: 1.5; white-space: pre-line; }
   .modal-box textarea {
@@ -2679,13 +3203,55 @@
 
   /* ---------- Modal "Enviar Previsión / Enviar Definitivo" (versión amplia) ---------- */
   .modal-box.ancho { max-width: 680px; }
+  /* Ventana «Facturación» */
+  .modal-box.facturacion-modal.facturacion-dividida { max-width: 860px; }
+  .modal-envio-cabecera-icono.fact-icono { background: #f1ebfc; color: #6a3fc4; }
+  .modal-envio-cabecera-icono.fact-icono.fact-ok { background: #e3f3ec; color: var(--ok); }
+  .fact-para { display: flex; gap: 9px; align-items: flex-start; background: #f6f2fe; border: 1px solid #e4d9fb; color: #4b2d94; border-radius: 10px; padding: 9px 12px; font-size: 12.5px; line-height: 1.4; margin: 14px 0 10px; }
+  .fact-para svg { flex: none; margin-top: 1px; }
+  .fact-barra { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .fact-switch-mini { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--ink); margin-right: auto; cursor: pointer; }
+  .fact-tog { width: 44px; height: 24px; border-radius: 12px; background: #cfd4dc; position: relative; flex: none; border: 0; cursor: pointer; padding: 0; }
+  .fact-tog::after { content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); }
+  .fact-tog.on { background: #6a3fc4; }
+  .fact-tog.on::after { left: 23px; }
+  .fact-anadir-col { border: 1px dashed #b9a2ea; background: #fff; border-radius: 8px; padding: 6px 11px; font-size: 12.5px; font-weight: 700; color: #6a3fc4; cursor: pointer; }
+  .fact-tabla-wrap { border: 1px solid var(--line); border-radius: 12px; overflow: auto; max-height: min(52vh, 520px); }
+  .fact-tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .fact-tabla th { background: #f6f7f9; color: var(--ink-soft); font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .03em; padding: 7px 8px; text-align: center; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; }
+  .fact-tabla tr.sub th { top: 32px; padding-top: 0; font-size: 10.5px; color: #6a3fc4; }
+  .fact-tabla th.nom, .fact-tabla td.nom { text-align: left; padding-left: 12px; }
+  .fact-tabla td { padding: 4px 8px; border-bottom: 1px solid #f0f1f4; text-align: center; }
+  .fact-tabla td.nom { font-weight: 700; color: var(--ink); white-space: nowrap; }
+  .fact-tabla td.cont { color: var(--ink-soft); font-weight: 700; }
+  .fact-tabla td.tot, .fact-tabla th.tot { font-weight: 800; color: var(--ink); background: #fafbfc; }
+  .fact-tabla td.aviso, .fact-tabla th.aviso { width: 78px; text-align: left; }
+  .fact-tabla .fact-celda { width: 64px; height: 32px; text-align: center; font-weight: 800; font-size: 14px; border: 1px solid #d4d8e0; border-radius: 8px; color: var(--ink); background: #fff; }
+  .fact-tabla .fact-celda.cero { color: #b4b9c3; font-weight: 600; }
+  .fact-tabla .fact-fijo { display: inline-block; min-width: 40px; font-weight: 800; font-size: 15px; color: var(--ink); padding: 6px 0; }
+  .fact-tabla tr.dif td.nom { color: #c0392b; }
+  .fact-dif { display: inline-block; background: #fdecea; color: #c0392b; border-radius: 6px; padding: 2px 6px; font-size: 11px; font-weight: 800; white-space: nowrap; }
+  .fact-tabla tfoot td { background: #f6f7f9; font-weight: 800; color: var(--ink); border-top: 2px solid #cfd4dc; padding: 8px; font-size: 14px; position: sticky; bottom: 0; }
+  .cab-fecha { display: flex; align-items: center; justify-content: center; gap: 4px; }
+  .cab-fecha input { border: 1px solid #cdbdf3; background: #fff; border-radius: 7px; padding: 4px 6px; font: inherit; font-size: 12px; font-weight: 800; color: #4b2d94; }
+  .cab-fecha .quitar-fecha { border: 0; background: transparent; color: #b4b9c3; cursor: pointer; padding: 2px; display: flex; }
+  .cab-fecha .quitar-fecha:hover { color: #c0392b; }
+  .fact-cuadre { margin-top: 10px; border-radius: 10px; padding: 8px 12px; font-size: 13px; font-weight: 700; }
+  .fact-cuadre.ok { background: #eefaf2; color: #16794a; }
+  .fact-cuadre.mal { background: #fdecea; color: #c0392b; }
+  .modal-confirm.fact-enviar { background: #6a3fc4; }
+  .modal-confirm.fact-enviar:disabled { background: #c9bce6; cursor: not-allowed; }
+  .fact-ver-datos { display: grid; gap: 4px; margin: 14px 0 10px; font-size: 12.5px; }
+  .fact-ver-datos div { display: flex; gap: 8px; }
+  .fact-ver-datos span { color: var(--ink-soft); min-width: 52px; }
+  .fact-ver-email { width: 100%; height: min(55vh, 520px); border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 
   /* ---------- Modal "Añadir/Editar usuario": mucho más ancho, con los
-     datos básicos a la izquierda y los permisos a la derecha (4 grupos en
+     datos básicos a la izquierda y los permisos a la derecha (5 grupos en
      una fila), pensado para verse entero de un vistazo sin necesidad de
      hacer scroll. ---------- */
   .modal-box.usuario-form {
-    max-width: 1400px; min-height: 620px; padding: 34px;
+    max-width: 1720px; width: calc(100vw - 40px); min-height: 620px; padding: 34px;
     display: flex; flex-direction: column;
   }
   .modal-box.usuario-form #modal-custom { flex: 1; }
@@ -2693,11 +3259,15 @@
   .modal-usuario-grid { display: flex; gap: 36px; align-items: flex-start; }
   .modal-usuario-col-izq { flex: 0 0 270px; display: flex; flex-direction: column; }
   .modal-usuario-col-der { flex: 1; min-width: 0; }
-  .modal-usuario-col-der .permisos-grupos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .modal-usuario-col-der .permisos-grupos { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
   .modal-usuario-col-der .permiso-grupo { padding: 13px 14px; }
   .modal-usuario-col-der .permiso-item { padding: 8px 3px; }
-  /* En pantallas de menos de 1300px no caben 4 columnas legibles: 2 y 2. */
-  @media (max-width: 1300px) {
+  /* 5 grupos (con Almacén) en una fila en pantallas anchas; en menos de
+     1500px, 3 + 2; en menos de 1100px, de 2 en 2. */
+  @media (max-width: 1500px) {
+    .modal-usuario-col-der .permisos-grupos { grid-template-columns: repeat(3, 1fr); }
+  }
+  @media (max-width: 1100px) {
     .modal-usuario-col-der .permisos-grupos { grid-template-columns: repeat(2, 1fr); }
   }
   @media (max-width: 720px) {
@@ -2736,6 +3306,16 @@
   .modal-envio-stat.acento .val { color: var(--amber-dark); }
   .modal-envio-stat.completo { background: #eaf7ef; }
   .modal-envio-stat.completo .val { color: #1f7a45; }
+  .modal-maximo-ruta { background: #eef3fb; border: 1px solid #d5e1f3; border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .modal-maximo-ruta .fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .modal-maximo-ruta .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; font-weight: 700; color: var(--navy); }
+  .modal-maximo-ruta .val { font-size: 22px; font-weight: 800; color: var(--navy); line-height: 1; white-space: nowrap; }
+  .modal-maximo-ruta .val small { font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+  .modal-maximo-ruta .modal-envio-barra-fill { background: var(--navy); }
+  .modal-maximo-ruta .nota { font-size: 12.5px; color: var(--ink-soft); }
+  .modal-maximo-ruta .nota b { color: var(--danger); }
+  .modal-lista-tabla td.limite { font-weight: 700; color: var(--ink-soft); }
+  .modal-lista-tabla td.limite.cero { color: #b3b8c2; font-weight: 600; }
   .modal-envio-barra { height: 6px; border-radius: 3px; background: #e2e5ea; overflow: hidden; margin-top: 2px; }
   .modal-envio-barra-fill { height: 100%; border-radius: 3px; background: var(--amber); transition: width .35s ease; }
   .modal-envio-barra-fill.completo { background: var(--ok); }
@@ -2915,6 +3495,11 @@
   .modal-camion-campo input::placeholder { color: #b3b8c2; font-weight: 400; }
   .modal-camion-campo input:focus { outline: none; border-color: var(--navy-soft); box-shadow: 0 0 0 3px rgba(44,62,94,.12); }
   .modal-camion-campo input.falta { border-color: var(--danger); background: #fceded; }
+  /* Observación del camión: a lo ancho, debajo de matrícula y remolque, texto normal. */
+  .modal-camion-campo.obs { flex: 1 1 100%; padding-left: 34px; }
+  .modal-camion-campo.obs input, .modal-carga-izq .modal-camion-campo.obs input {
+    width: 100%; font-family: inherit; font-weight: 500; font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--ink);
+  }
   .modal-camion-total { font-size: 12px; font-weight: 700; color: var(--ink-soft); margin: 0 auto 8px 0; white-space: nowrap; }
   .modal-camion-quitar {
     width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line); background: #f6f7f9;
@@ -2959,7 +3544,8 @@
        y la lista con scroll propio para no comerse la tabla. */
     .modal-camiones { padding: 8px; }
     .modal-camiones-lista { max-height: 128px; }
-    .modal-camion { flex-wrap: nowrap; align-items: center; gap: 6px; padding: 5px 6px; }
+    .modal-camion { flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 6px; }
+    .modal-camion-campo.obs { padding-left: 28px; }
     .modal-camion-num { margin-bottom: 0; width: 22px; height: 22px; font-size: 11px; }
     .modal-camion-campo { flex: 1 1 0; min-width: 0; }
     .modal-camion-campo > span { display: none; }
@@ -2987,6 +3573,20 @@
   .carga-ficha-camion .datos { display: flex; gap: 22px; padding: 8px 12px; flex-wrap: wrap; }
   .carga-ficha-camion .datos .lbl { display: block; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--ink-soft); }
   .carga-ficha-camion .datos b { font-size: 16px; color: var(--ink); }
+  /* Varias matrículas (sin repartir): cada camión en su tarjeta, bien separadas. */
+  .carga-ficha-camion .matriculas-varias { display: flex; flex-direction: column; gap: 8px; padding: 8px; background: #f3f5f9; }
+  .carga-ficha-camion .matriculas-varias .matricula { background: #fff; border: 1px solid #cfd6e3; border-left: 4px solid #1f3a5f; border-radius: 8px; }
+  .carga-ficha-camion .matriculas-varias .datos { padding: 4px 12px 8px; }
+  .carga-ficha-camion .matricula-cab {
+    display: flex; align-items: center; gap: 7px; padding: 7px 12px 0;
+    font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: #1f3a5f;
+  }
+  .carga-ficha-camion .matricula-num {
+    width: 20px; height: 20px; border-radius: 50%; background: #1f3a5f; color: #fff;
+    display: inline-flex; align-items: center; justify-content: center; font-size: 11px;
+  }
+  .carga-ficha-camion .obs { padding: 0 12px 9px; font-size: 13px; color: var(--ink); line-height: 1.4; overflow-wrap: anywhere; }
+  .carga-ficha-camion .obs .lbl { display: block; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--ink-soft); }
   .modal-lista-tabla tr.fila-subtotal-camion td { background: #f6f7f9; font-size: 12.5px; font-weight: 700; color: var(--ink-soft); text-align: right; padding: 6px 10px; }
   .modal-lista-tabla tr.fila-subtotal-camion td.num { text-align: center; color: var(--navy); font-weight: 800; }
   .modal-carga-cambio { margin-top: 0; margin-left: 6px; vertical-align: 1px; }
@@ -3181,6 +3781,42 @@
     margin-right: 7px; flex-shrink: 0;
   }
   .cargando-linea { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; }
+
+  /* ---------- Ventana de carga global (igual que la de GIDT) ----------
+     Tarjeta "Cargando…" centrada con el fondo difuminado (js/carga-global.js).
+     A los 10 s se le añade la clase "lento": aviso + botón "Cancelar consulta".
+     Los "Cargando…" de cada pantalla siguen ahí guardando el hueco, pero no se
+     ven: en su lugar sale esta ventana. */
+  .loader, .cargando-linea { visibility: hidden; }
+  .gestor-loading-overlay { background: transparent; }
+  .gestor-loading-overlay > * { visibility: hidden; }
+  .carga-global-overlay {
+    position: fixed; inset: 0; z-index: 450; padding: 20px;
+    display: none; align-items: center; justify-content: center;
+    background: rgba(18,24,31,.28);
+    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+  }
+  .carga-global-overlay.show { display: flex; }
+  .carga-global-box {
+    background: #fff; border-radius: 14px; box-shadow: 0 18px 50px -12px rgba(15,23,42,.35);
+    min-width: 220px; max-width: 280px; padding: 26px 28px 24px;
+    display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center;
+  }
+  .carga-global-spinner {
+    width: 40px; height: 40px; border-radius: 50%;
+    border: 3.5px solid #F4F6F8; border-top-color: #FF7A1A;
+    animation: carga-global-girar .7s linear infinite;
+  }
+  @keyframes carga-global-girar { to { transform: rotate(360deg); } }
+  .carga-global-texto { margin: 0; font-size: 14.5px; font-weight: 600; color: #12181F; }
+  .carga-global-lento { display: none; flex-direction: column; align-items: center; gap: 10px; margin-top: -2px; }
+  .carga-global-box.lento .carga-global-lento { display: flex; }
+  .carga-global-lento p { margin: 0; font-size: 13px; color: #5B6572; }
+  .btn-cancelar-consulta {
+    display: inline-flex; align-items: center; gap: 7px; padding: 7px 16px; border-radius: 99px;
+    border: 1px solid #F5B5A8; background: #fff; color: #D12B0D; font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .btn-cancelar-consulta:hover { background: #FDE7E2; }
   /* Aviso si una carga pasa de 15 s (ver revisarCargasLentas_ en utilidades.js). */
   .carga-lenta { flex-basis: 100%; font-size: 12px; color: var(--amber-dark); margin-top: 8px; text-align: center; }
   .carga-lenta-btn {
@@ -3201,6 +3837,7 @@
   .modal-box.gestor-obs { max-width: 760px; padding: 34px 38px; }
   .modal-box.gestor-obs .gestor-form { gap: 20px; }
   .modal-box.gestor-obs .gestor-tipo-pills { grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .modal-box.gestor-obs .gestor-tipo-pills.gestor-tipo-principal { grid-template-columns: repeat(7, 1fr); gap: 10px; }
   .modal-box.gestor-obs .gestor-tipo-pill { padding: 14px 8px; font-size: 12.5px; }
   .modal-box.gestor-obs .gestor-campo input[type="date"],
   .modal-box.gestor-obs .gestor-campo input[type="text"],
@@ -3208,10 +3845,12 @@
   @media (max-width: 800px) {
     .modal-box.gestor-obs { max-width: 480px; padding: 26px; }
     .modal-box.gestor-obs .gestor-tipo-pills { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .modal-box.gestor-obs .gestor-tipo-pills.gestor-tipo-principal { grid-template-columns: repeat(3, 1fr); }
     .modal-box.gestor-obs .gestor-tipo-pill { padding: 10px 6px; font-size: 11.5px; }
   }
   @media (max-width: 480px) {
     .modal-box.gestor-obs .gestor-tipo-pills { grid-template-columns: 1fr; }
+    .modal-box.gestor-obs .gestor-tipo-pills.gestor-tipo-principal { grid-template-columns: 1fr; }
     .modal-box.gestor-obs .gestor-tipo-pill { flex-direction: row; justify-content: flex-start; padding: 9px 12px; }
   }
 
@@ -3276,6 +3915,32 @@
   .gestor-tipo-pill:hover:not(.activa):not(:disabled) { background: #f0f2f6; }
   .gestor-tipo-pill.activa { background: var(--navy); border-color: var(--navy); color: #fff; }
   .gestor-tipo-pill:disabled { opacity: .4; cursor: not-allowed; }
+  /* Conteo especial: tipos que se hacen en Rutas y tiendas. Se ven en gris
+     con un candado pequeño, pero se pueden pulsar para ver el aviso. */
+  .gestor-tipo-pill.bloq-especial { opacity: .45; cursor: not-allowed; position: relative; }
+  .gestor-tipo-pill.bloq-especial:hover { background: #f9fafb !important; }
+  .gestor-tipo-pill.bloq-especial::after {
+    content: ''; position: absolute; top: 6px; right: 6px; width: 12px; height: 12px;
+    background: no-repeat center / 12px 12px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235b6474' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='11' width='16' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E");
+  }
+  /* Aviso encima de «Añadir observación» al pulsar un tipo bloqueado. */
+  .gestor-aviso-especial {
+    position: fixed; inset: 0; z-index: 400; background: rgba(20,26,36,.35);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .gestor-aviso-especial-caja {
+    background: #fff; border-radius: 14px; max-width: 420px; width: 100%; padding: 22px 22px 18px;
+    box-shadow: 0 18px 50px rgba(0,0,0,.28); text-align: center;
+  }
+  .gestor-aviso-especial-icono {
+    width: 44px; height: 44px; border-radius: 50%; margin: 0 auto 10px; display: flex; align-items: center; justify-content: center;
+    background: #fdf3e2; color: var(--amber-dark);
+  }
+  .gestor-aviso-especial-titulo { font-weight: 800; font-size: 15.5px; color: var(--ink); margin-bottom: 8px; line-height: 1.3; }
+  .gestor-aviso-especial-caja p { margin: 0 0 8px; font-size: 13.5px; color: var(--ink-soft); line-height: 1.45; }
+  .gestor-aviso-especial-como { background: #f4f6fa; border-radius: 8px; padding: 8px 10px; color: var(--ink) !important; }
+  .gestor-aviso-especial-acciones { margin-top: 14px; display: flex; justify-content: center; }
+  .gestor-aviso-especial-acciones .modal-confirm { min-width: 140px; }
   /* Desplegables del gestor (agrupación destino y plazo del cambio puntual). */
   .gestor-campo select {
     width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
@@ -3293,6 +3958,38 @@
      siempre). En "Cambio puntual" y pantalla ancha, el modal se ensancha y
      se reparte en dos columnas para que no crezca tanto en altura. */
   .gestor-col { display: contents; }
+  /* "Tienda puntual": mismo listado que "Añadir tienda" de un conteo especial. */
+  .gestor-puntual .gestor-puntual-sublabel { margin-top: 18px; }
+  .gestor-puntual select { width: 100%; }
+  .gestor-puntual .gestor-puntual-lista {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    max-height: max(220px, calc(100vh - 640px)); gap: 0; background: #fff;
+  }
+  .gestor-puntual .gestor-puntual-lista .modal-plantilla-tienda-item { box-shadow: inset -1px -1px 0 var(--line); }
+  .gestor-puntual .gestor-puntual-lista .modal-plantilla-tienda-vacio { grid-column: 1 / -1; }
+  .gestor-puntual .gestor-puntual-colocar { margin-top: 18px; }
+  .gestor-puntual .plantilla-caja-limite { margin-top: 0; }
+  /* "Agrupación puntual": tiendas marcadas que ese día ya salen por otra
+     agrupación (hay que elegir, una a una, por dónde salen). */
+  .gestor-agrp-conflictos {
+    margin-top: 14px; border: 1px solid #f3d38a; background: #fffaf0; border-radius: 10px; padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .gestor-agrp-conf-cab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; font-size: 12.5px; font-weight: 700; color: var(--ink); }
+  .gestor-agrp-conf-todas { font-weight: 600; color: var(--ink-soft); }
+  .gestor-agrp-conf-fila { display: grid; grid-template-columns: minmax(150px, 1fr) 2fr; gap: 10px; align-items: center; padding-top: 10px; border-top: 1px solid #f1e3c0; }
+  .gestor-agrp-conf-tienda { display: flex; flex-direction: column; font-size: 12.5px; line-height: 1.3; }
+  .gestor-agrp-conf-tienda span { color: var(--ink-soft); font-size: 11.5px; }
+  .gestor-agrp-conf-fila.pendiente .gestor-agrp-conf-tienda b { color: var(--danger); }
+  .modal-box.gestor-obs .gestor-agrp-conf-fila .gestor-tipo-pill { padding: 8px 8px; font-size: 12px; }
+  .gestor-agrp-conf-falta { font-size: 12px; font-weight: 700; color: var(--danger); }
+  @media (max-width: 600px) { .gestor-agrp-conf-fila { grid-template-columns: 1fr; } }
+  /* Etiqueta "SOLO ESTE DÍA" en la cabecera de una agrupación puntual. */
+  .badge-agr-puntual {
+    display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+    background: #fff4e0; color: #b45309; border: 1px solid #f3d38a;
+    font-size: 10.5px; font-weight: 800; letter-spacing: .3px; white-space: nowrap;
+  }
   .gestor-der-vacio {
     border: 1px dashed var(--line); border-radius: 10px; padding: 18px 16px;
     font-size: 12.5px; color: var(--ink-soft); text-align: center; line-height: 1.5;
@@ -3310,10 +4007,30 @@
      destino están fijas (salen siempre por aquí) y no se pueden quitar. */
   .gestor-tipo-pill.gestor-origen-pill.fija { cursor: default; opacity: .85; }
   .gestor-doble-resumen {
-    margin-top: 14px; border: 1px solid var(--line); background: #f9fafb; border-radius: 10px;
-    padding: 10px 12px; font-size: 13px; line-height: 1.6; color: var(--ink);
+    margin-top: 12px; border: 1px solid var(--line); background: #f9fafb; border-radius: 10px;
+    padding: 8px 12px; font-size: 13px; line-height: 1.5; color: var(--ink);
   }
   .gestor-doble-resumen-nota { font-size: 11.5px; color: var(--ink-soft); margin-top: 4px; }
+  .gestor-doble-resumen-bloq { color: var(--danger); }
+  /* Doble salida: casillas especiales (una línea por casilla, compacta para
+     que la ventana quepa sin scroll). */
+  .gestor-extras { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .gestor-extras .gestor-extras-titulo { margin-bottom: 0; }
+  .gestor-extras-fijas {
+    font-size: 12px; color: var(--ink); background: #f0f2f6; border-radius: 8px; padding: 6px 10px; line-height: 1.4;
+  }
+  .gestor-extras-fijas > span { font-weight: 700; color: var(--navy); margin-right: 2px; }
+  .gestor-extra-fila { display: grid; grid-template-columns: 84px repeat(3, minmax(0, 1fr)); gap: 6px; align-items: center; }
+  .gestor-extra-nombre { font-size: 12px; font-weight: 700; color: var(--navy); line-height: 1.15; }
+  .gestor-extra-nombre small { display: block; font-size: 10.5px; font-weight: 500; color: var(--ink-soft); }
+  .modal-box.gestor-obs .gestor-tipo-pill.gestor-extra-pill {
+    padding: 6px 6px; font-size: 12px; min-height: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;
+  }
+  .gestor-tipo-pill.gestor-extra-pill.bloq.activa { background: var(--danger); border-color: var(--danger); color: #fff; }
+  @media (max-width: 480px) { .gestor-extra-fila { grid-template-columns: 1fr 1fr 1fr; } .gestor-extra-nombre { grid-column: 1 / -1; } }
+  /* Conteo: casilla especial bloqueada en una doble salida / que la agrupación
+     solo tiene hoy por una doble salida. */
+  .celda.celda-bloqueada-doble::placeholder { color: var(--danger); font-weight: 700; opacity: .8; }
   @media (max-width: 480px) {
     .gestor-tipo-pills.gestor-pills-2 { grid-template-columns: 1fr !important; }
     .gestor-tipo-pills { grid-template-columns: 1fr; }
@@ -3467,6 +4184,27 @@
   }
   .verif-cambios-linea { display: flex; gap: 7px; align-items: flex-start; }
   .verif-cambios-linea svg { color: var(--amber-dark); flex-shrink: 0; margin-top: 2px; }
+  /* Pastilla naranja con ojo: se pulsa para ver los cambios en una ventana */
+  button.verif-pastilla.modificada { cursor: pointer; font-family: inherit; line-height: inherit; gap: 4px; padding: 2px 3px 2px 7px; }
+  button.verif-pastilla.modificada:hover { background: #fae6c6; }
+  button.verif-pastilla.modificada:focus-visible { outline: 2px solid var(--prevision); outline-offset: 1px; }
+  .verif-pastilla .ojo-cambios {
+    display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; color: #8a5414;
+  }
+  .verif-pastilla .ojo-cambios svg { width: 11px; height: 11px; }
+  .candado-modal-icono.aviso { background: #fdf1de; color: var(--amber-dark); }
+  .cambios-verif-scroll { max-height: 46vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+  .cambios-verif-tabla { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .cambios-verif-tabla th {
+    position: sticky; top: 0; background: #f8f9fb; color: var(--ink-soft); font-weight: 700; font-size: 11px;
+    text-transform: uppercase; padding: 7px 12px; text-align: left;
+  }
+  .cambios-verif-tabla td { padding: 8px 12px; border-top: 1px solid var(--line); font-weight: 700; color: var(--ink); }
+  .cambios-verif-tabla th.n, .cambios-verif-tabla td.n { text-align: center; width: 70px; }
+  .cambios-verif-tabla td.antes { color: #9aa1ad; text-decoration: line-through; font-weight: 600; }
+  .cambios-verif-tabla td.ahora { color: #8a5414; }
+  .cambios-verif-tabla td.flecha { width: 20px; padding: 8px 0; text-align: center; color: #c9a46c; }
   .inicio-check-circle-modificado {
     background: var(--amber); border-color: var(--amber-dark); color: #fff;
     font-size: 11px; font-weight: 900; line-height: 1;
@@ -4093,6 +4831,42 @@ body.plantilla-guardando-orden .plantilla-tienda-asa { opacity: .4; cursor: prog
 .plantilla-dia-destino-ok, .plantilla-dia-destino-av { width: 16px; text-align: center; font-weight: 800; flex-shrink: 0; }
 .plantilla-dia-destino-ok { color: var(--ok); }
 .plantilla-dia-destino-av { color: var(--amber-dark); }
+/* Día donde no existe la agrupación destino: se avisa en naranja y se
+   ofrece crearla (casilla aparte, sin marcar). */
+.plantilla-dia-destino.falta { background: #fff8ec; border-color: #f1d29a; flex-wrap: wrap; cursor: default; }
+.plantilla-dia-destino.falta .det { flex: 1; min-width: 0; }
+.plantilla-dia-destino-crear {
+  flex-basis: 100%; display: flex; align-items: center; gap: 8px; margin: 2px 0 0 26px;
+  padding-top: 6px; border-top: 1px dashed #f1d29a; font-size: 12.5px; font-weight: 600; color: #7a4b00; cursor: pointer;
+}
+.plantilla-dia-destino-crear input { accent-color: var(--amber-dark); }
+.plantilla-dias-nota { margin: 12px 0 0; font-size: 12px; color: var(--ink-soft); }
+
+/* Botón «Mover» de la cabecera de cada ruta y su ventana. */
+.plantilla-ruta-mover {
+  display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; flex-shrink: 0;
+  border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--ink-soft);
+  font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.plantilla-ruta-mover:hover { border-color: var(--navy, #1c2b45); color: var(--navy, #1c2b45); }
+.colocar-ruta-pos { font-size: 12.5px; color: var(--ink-soft); margin: 0 0 12px; }
+.colocar-ruta-opciones { display: flex; flex-direction: column; gap: 8px; }
+.colocar-ruta-op {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px;
+  background: #fff; font-family: inherit; font-size: 13.5px; font-weight: 700; color: var(--ink); cursor: pointer; text-align: left;
+}
+button.colocar-ruta-op:hover:not(:disabled) { border-color: var(--navy, #1c2b45); background: #f5f7fb; }
+button.colocar-ruta-op:disabled { opacity: .5; cursor: default; }
+.colocar-ruta-op .ico {
+  width: 30px; height: 30px; border-radius: 8px; background: #eef2f8; color: var(--navy, #1c2b45);
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.colocar-ruta-op .sub { display: block; font-weight: 500; font-size: 12px; color: var(--ink-soft); margin-top: 1px; }
+.colocar-ruta-op.debajo { flex-wrap: wrap; cursor: default; }
+.colocar-ruta-op.debajo select {
+  flex: 1; min-width: 180px; height: 34px; border: 1px solid var(--line); border-radius: 7px; padding: 0 8px;
+  font-family: inherit; font-size: 13px; font-weight: 600; max-width: 100%;
+}
 
 /* Grupos de palets: copiar a otros días */
 .plantilla-grupos-dias { border-top: 1px dashed var(--line); margin-top: 14px; padding-top: 12px; }
@@ -4125,6 +4899,12 @@ body.plantilla-guardando-orden .plantilla-tienda-asa { opacity: .4; cursor: prog
 .grupos2 { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .grupos2-col { display: flex; flex-direction: column; min-width: 0; }
 .grupos2-lista { display: flex; flex-direction: column; gap: 8px; }
+/* Con muchos grupos, el scroll va en la lista de grupos y no en toda la
+   ventana (el título, las tiendas sin grupo y los botones quedan a la vista). */
+.modal-box.orden-retirada-modal .grupos2-lista {
+  max-height: max(260px, calc(100vh - 330px)); overflow-y: auto;
+  padding: 2px 6px 2px 2px; margin: -2px -6px -2px -2px; overscroll-behavior: contain;
+}
 .grupos2-card {
   border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; background: #fbfcfe; cursor: pointer;
   transition: border-color .15s, box-shadow .15s;
@@ -4164,6 +4944,7 @@ body.plantilla-guardando-orden .plantilla-tienda-asa { opacity: .4; cursor: prog
 .grupos2-destino b { color: var(--ok); }
 .grupos2 .plantilla-grupos-dias { margin-top: 12px; }
 @media (max-width: 760px) {
+  .modal-box.orden-retirada-modal .grupos2-lista { max-height: 55vh; }
   .grupos2 { grid-template-columns: 1fr; }
   .grupos2-card-cab { flex-wrap: wrap; }
   .grupos2-texto { flex-basis: calc(100% - 30px); }
@@ -4585,10 +5366,227 @@ header.topbar .brand.abre-acerca-de:hover{ opacity:.85; }
 .gestor-fecha-wrap.vacia input[type="date"]:not(:focus)::-webkit-datetime-edit { color: transparent; }
 .gestor-fecha-wrap.vacia:focus-within .gestor-fecha-placeholder { display: none; }
 
+  /* ================================================================
+   * MÓVIL (pantallas de hasta 700 px de ancho)
+   * ----------------------------------------------------------------
+   * Todo lo de este bloque SOLO se aplica en el móvil: en el PC no
+   * cambia nada. Pensado sobre todo para Inicio, Conteos Diarios y
+   * Diseño (Rutas y tiendas, Configuración agencias / tiendas).
+   * Va al final del archivo para que mande sobre las reglas de arriba.
+   * ================================================================ */
+  @media (max-width: 700px) {
+
+    /* ---------- Sin "estirar" la app ----------
+     * Al llegar arriba (o abajo) y seguir arrastrando con el dedo, el
+     * móvil estiraba la página entera y dejaba ver un hueco gris/blanco
+     * encima de la barra azul. Así la app se queda quieta en su sitio.
+     * El fondo azul del html es por si algún móvil antiguo lo ignora:
+     * entonces el hueco de arriba sale azul, como la barra. */
+    html, body { overscroll-behavior: none; }
+    /* Fondo azul en html y body, y el gris claro de siempre solo dentro de
+       la app (#app). Los iPhone con iOS 26 pintan la franja de la hora y
+       la batería borrosa con el color del fondo de la página: si el fondo
+       es gris, sale una franja blanquecina encima de la barra azul; así
+       sale azul, igual que la barra. */
+    html, body { background: var(--navy); }
+    body { min-height: 100vh; min-height: 100dvh; }
+    #app { background: var(--bg); }
+    /* En Inicio se ve la foto del almacén del fondo (va en el body). */
+    body.vista-inicio-activa #app { background: transparent; }
+
+    /* La página no se desplaza: la app ocupa justo la pantalla, con la
+       cabecera arriba y el contenido (main) desplazándose por debajo. */
+    html, body { height: 100%; overflow: hidden; }
+    #app { height: 100vh; height: 100dvh; }
+    main {
+      flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+      overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    }
+
+    /* ---------- Como una app: sin zoom ni seleccionar texto ----------
+     * Sin zoom con doble toque (el de dos dedos se quita en index.html y
+     * js/auth.js) y sin poder seleccionar / copiar los textos de la app
+     * ni que salga el menú de copiar al dejar el dedo pulsado.
+     * En las casillas donde se escribe (conteo, emails, notas, buscador...)
+     * se puede seleccionar y pegar como siempre: si no, no se podría
+     * corregir lo escrito ni pegar los emails de las agencias. */
+    html { touch-action: manipulation; }
+    body {
+      -webkit-user-select: none; user-select: none;
+      -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+    }
+    input, textarea, select, [contenteditable="true"] {
+      -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+    }
+
+    /* ---------- Login con el teclado abierto ----------
+     * js/auth.js le pone la clase "teclado-abierto" y el alto del hueco
+     * que queda encima del teclado: la tarjeta se queda centrada ahí,
+     * sin la marca de arriba, para que se vea entera hasta "Entrar". */
+    #login-screen.teclado-abierto { padding-top: 10px; padding-bottom: 10px; justify-content: center; }
+    #login-screen.teclado-abierto .login-hero { display: none; }
+    #login-screen.teclado-abierto .login-panel { padding-top: 26px; padding-bottom: 58px; }
+
+    /* ---------- Barra superior ----------
+     * Se ordena en filas: marca + campana/usuario/Salir; el menú; y la
+     * fecha (con "CONTEO ESPECIAL" debajo, sin salirse por la derecha).
+     * Se queda siempre arriba porque en el móvil la página entera no se
+     * mueve: solo se desplaza el contenido de debajo (main), así la barra
+     * de scroll ya no pasa por encima de la cabecera. Como la cabecera no
+     * es "sticky", js/auth.js pone --topbar-h a 0.
+     * En el iPhone la barra de la hora y la batería va en negro sólido
+     * (apple-mobile-web-app-status-bar-style="black" en index.html), así
+     * la app empieza debajo y no sale la franja borrosa por encima. El
+     * env(safe-area-inset-top) es por si algún móvil dibuja la app por
+     * detrás de esa barra: entonces el azul sube hasta arriba. */
+    header.topbar {
+      position: relative; flex: 0 0 auto; flex-wrap: wrap; row-gap: 8px; column-gap: 8px;
+      /* 18 px de margen arriba (y no 10): el iOS 26 emborrona una franja que
+         baja un poco más allá de la hora y la batería; así la fila de la
+         marca queda por debajo y lo borroso cae solo sobre el azul. */
+      padding: calc(18px + env(safe-area-inset-top, 0px)) 12px 10px;
+    }
+    /* La cabecera entera (menús + franja del día) va quieta arriba, sin
+       "sticky": así js/auth.js pone --topbar-h a 0, como antes. */
+    .cabecera-fija { position: relative; top: auto; flex: 0 0 auto; }
+    header.topbar .brand { order: 0; }
+    header.topbar .topbar-derecha { order: 1; margin-left: auto; gap: 6px; }
+    header.topbar .topbar-nav { order: 2; flex: 1 1 100%; justify-content: space-between; gap: 0; }
+    header.topbar .topbar-nav-item { padding: 8px 7px; font-size: 12px; }
+    /* En el móvil el menú tiene su fila entera: con el nombre, sin icono
+       (como hasta ahora), que se entiende mejor con el dedo. */
+    header.topbar .topbar-nav .nav-txt { display: inline; }
+    header.topbar .topbar-nav-item .nav-ico { display: none; }
+    header.topbar .topbar-fecha-wrap {
+      order: 3; flex: 1 1 100%; justify-content: center; flex-wrap: wrap; row-gap: 6px; margin: 0;
+    }
+    header.topbar .topbar-fecha { font-size: 15px; max-width: calc(100vw - 80px); }
+    .topbar-conteo-especial { position: static; transform: none; }
+    /* Cuenta atrás del autorefresco del conteo: arriba se escondía por
+       debajo de 760 px; en el móvil se enseña junto a la campana. */
+    .topbar-refresco-conteo.visible { display: flex !important; }
+    .topbar-dropdown-menu { max-width: calc(100vw - 24px); }
+    #topbar-dropdown-administracion .topbar-dropdown-menu { right: 0; left: auto; }
+
+    /* ---------- Contenido general ---------- */
+    main { padding: 12px 8px; }
+    .vista-card { padding: 14px 12px; }
+    .vista-card-header h2 { flex-basis: 100%; }
+    /* Contadores del título ("274 tiendas", "0 nuevas"...): bajan de
+       línea si no caben, en vez de salirse de la pantalla. */
+    .vista-card-header h2 .tiendas-config-total { display: inline-block; margin-top: 4px; }
+    /* Botones PDF / Excel / Buscar y sincronizar...: se reparten el ancho
+       y bajan de línea si no caben. */
+    .vista-card-header-acciones { flex-wrap: wrap; flex-shrink: 1; min-width: 0; max-width: 100%; }
+    .vista-card-header-acciones > * { flex: 1 1 auto; justify-content: center; }
+
+    /* Campos de texto a 16 px: si son más pequeños, el iPhone hace zoom
+       solo al tocarlos y descoloca la pantalla. */
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    select, textarea { font-size: 16px; }
+
+    /* ---------- Inicio: "Estado del conteo de hoy / mañana" ----------
+     * El nombre de la ruta ocupa su línea y la ubicación va debajo, en
+     * vez de montarse encima de las casillas 60 / PTA / CART. */
+    .inicio-tc-fila { grid-template-columns: minmax(0, 1fr) repeat(3, 28px) 92px; }
+    .inicio-tc-pill-col { margin-left: 4px; }
+    .inicio-tc-nombre-col { flex-wrap: wrap; row-gap: 3px; overflow: hidden; }
+    .inicio-tc-nombre-txt { white-space: normal; flex: 1 1 100%; }
+    .inicio-badge-ubicacion { flex-shrink: 1; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    .inicio-card { max-height: none; }
+
+    /* ---------- Conteos Diarios: cabecera de cada agrupación ----------
+     * Icono + nombre arriba (con la flecha de plegar a la derecha) y los
+     * botones (palets, camión, email, descargas, verificar, candado...)
+     * en una fila entera debajo, en vez de salirse por la derecha. */
+    .seccion-header { padding: 12px; }
+    .seccion-header-top { flex-wrap: wrap; row-gap: 10px; gap: 10px; }
+    .seccion-header-top .icono-agrup { width: 34px; height: 34px; font-size: 12.5px; align-self: flex-start; }
+    .seccion-header-top .info { flex: 1 1 0; min-width: 0; }
+    .seccion-header-top .btn-toggle-colapsar { align-self: flex-start; }
+    .seccion-header-controles {
+      order: 10; flex: 1 1 100%; min-width: 0; margin-left: 0;
+      justify-content: flex-start; flex-wrap: wrap; row-gap: 8px;
+    }
+    .seccion-header .name-row .name { font-size: 16px; }
+    .seccion-header .name-row > .vista-carga-tabs .vista-carga-tab { padding: 5px 7px; }
+
+    /* ---------- Conteos Diarios: tabla de tiendas ----------
+     * Casillas más estrechas para que la tabla normal quepa entera. Si
+     * una agrupación lleva más columnas (PESO, C.EXPRESS, VIERNES...) la
+     * tabla se desliza a los lados, pero la columna TIENDA se queda fija
+     * a la izquierda para no perder de vista qué tienda es. */
+    table.conteo { font-size: 13px; }
+    table.conteo td { padding: 6px 2px; }
+    table.conteo thead th { padding-left: 3px; padding-right: 3px; font-size: 10px; }
+    table.conteo td.limite { font-size: 12px; }
+    table.conteo input.celda,
+    table.conteo input.celda-total,
+    table.conteo input.celda-total-visual { width: 40px; min-width: 40px; padding-left: 2px; padding-right: 2px; }
+    .seccion-panel table.conteo thead tr th:first-child,
+    .seccion-panel table.conteo tbody tr td.nombre {
+      position: sticky; left: 0; z-index: 2;
+      min-width: 84px; max-width: 104px; padding-left: 6px; font-size: 12px; white-space: normal;
+      box-shadow: 1px 0 0 var(--line);
+    }
+    .seccion-panel table.conteo thead tr th:first-child { z-index: 3; }
+    .seccion-panel table.conteo tbody tr td.nombre { background: var(--panel); }
+    .seccion-panel table.conteo tbody tr:nth-child(even) td.nombre { background: #fafbfc; }
+
+    /* ---------- Diseño > Rutas y tiendas ---------- */
+    /* La fila de días deja de ir pegada arriba: con tantos botones
+       ocuparía un tercio de la pantalla al bajar por las rutas. */
+    .plantilla-dias-fila { position: static; margin: 4px -12px 12px; padding: 8px 12px; }
+    /* Cabecera de la ruta: nombre (entero, sin "…") y botones debajo. */
+    .plantilla-ruta-header { flex-wrap: wrap; row-gap: 6px; }
+    .plantilla-ruta-nombre-texto { flex: 1 1 0; min-width: 0; white-space: normal; }
+    .plantilla-ruta-spacer { flex-basis: 100%; height: 0; }
+    .plantilla-ruta-opciones { padding-left: 10px; }
+    .plantilla-tiendas-cabecera { white-space: normal; }
+    .plantilla-tiendas-cabecera .col-lim,
+    .plantilla-tiendas-cabecera .col-num { font-size: 9px; }
+    .plantilla-tienda { gap: 6px; padding: 7px 8px; }
+    .plantilla-tienda .lim,
+    .plantilla-tiendas-cabecera .col-lim,
+    .plantilla-tienda .numero,
+    .plantilla-tiendas-cabecera .col-num { width: 52px; }
+    .plantilla-tienda .nombre { flex: 1 1 120px; }
+
+    /* ---------- Diseño > Configuración agencias / tiendas ---------- */
+    .emails-config-toolbar { gap: 8px; }
+    .emails-config-toolbar > * { flex: 1 1 auto; }
+
+    /* ---------- Ventanas (modales) ----------
+     * Casi a pantalla completa y con los botones de abajo a lo ancho,
+     * más fáciles de pulsar con el dedo. */
+    /* Panel de la campana («Cambios después de verificar»): justo debajo
+       de la cabecera (no detrás de ella) y casi a todo el ancho. */
+    .avisos-verif-panel {
+      top: calc(var(--cabecera-alto, 120px) + 6px); left: 8px; right: 8px; width: auto; max-width: none;
+      max-height: calc(100vh - var(--cabecera-alto, 120px) - 20px);
+      max-height: calc(100dvh - var(--cabecera-alto, 120px) - 20px);
+    }
+    .avisos-verif-toast { left: 10px; right: 10px; width: auto; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+
+    .modal-overlay { padding: 10px; }
+    .modal-box { padding: 20px 16px; max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
+    .modal-actions button { flex: 1 1 auto; padding: 12px 14px; }
+    /* Barra "Desliza para desbloquear / eliminar": ocupa todo el ancho
+       (si no, Cancelar se comía el sitio y no se leía el texto) y
+       Cancelar va debajo. */
+    .desliza-fila { flex-wrap: wrap; row-gap: 10px; }
+    .desliza-fila .desliza { flex: 1 1 100%; }
+    .desliza-fila .modal-cancel { flex: 1 1 100%; }
+  }
+
   /* ======================================================================
    * ALMACÉN · HOJA DE NOTAS (js/hoja-notas.js)
    * ====================================================================== */
-  #topbar-dropdown-almacen { display: block; }
+  /* El menú Almacén solo se ve si hay alguna sección permitida (ver
+     "tiene-menu-almacen" en aplicarPermisosUI). */
+  #topbar-dropdown-almacen { display: none; }
+  body.es-admin #topbar-dropdown-almacen,
+  body.tiene-menu-almacen #topbar-dropdown-almacen { display: block; }
 
   .hn-sub { font-size: 12.5px; font-weight: 600; color: var(--ink-soft); margin-left: 8px; }
   .hn-btn {
@@ -4635,37 +5633,70 @@ header.topbar .brand.abre-acerca-de:hover{ opacity:.85; }
   .hn-pie-editar { margin-top: 10px; }
   .hn-vacio { padding: 30px 10px; text-align: center; color: var(--ink-soft); font-size: 13px; }
 
-  .hn-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; }
-  .hn-tabla { border-collapse: collapse; width: 100%; min-width: 1080px; font-size: 12px; color: var(--ink); table-layout: fixed; }
+  /* Tabla con su propio scroll (alto calculado en hnAjustarAltoScroll_) y
+     cabecera fija. Colores como en el Excel de notas. */
+  .hn-scroll { overflow: auto; border: 1px solid #8c8c8c; border-radius: 6px; overscroll-behavior: contain; background: #fff; }
+  .hn-tabla { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 1080px; font-size: 12px; color: #000; table-layout: fixed; }
   .hn-tabla th {
-    position: sticky; top: 0; z-index: 2;
-    background: var(--navy); color: #fff; font-size: 11px; font-weight: 700; letter-spacing: .02em;
-    padding: 6px 5px; text-align: left; border-right: 1px solid rgba(255,255,255,.15); white-space: nowrap;
+    position: sticky; top: 0; z-index: 3;
+    background: #bfbfbf; color: #000; font-size: 11px; font-weight: 800; letter-spacing: .02em;
+    padding: 6px 5px; text-align: center; white-space: nowrap;
+    border-right: 1px solid #8c8c8c; border-bottom: 2px solid #595959;
   }
-  .hn-tabla th.hn-th-fest { background: #b8437a; text-align: center; white-space: normal; line-height: 1.15; }
-  .hn-tabla td { padding: 3px 5px; border-bottom: 1px solid var(--line); border-right: 1px solid #eef0f3; vertical-align: top; overflow: hidden; text-overflow: ellipsis; }
-  .hn-c-fest { width: 66px; } .hn-c-ab { width: 28px; } .hn-c-dom { width: 70px; } .hn-c-grupo { width: 46px; } .hn-c-g2 { width: 34px; }
-  .hn-c-tienda { width: 190px; } .hn-c-hora { width: 40px; } .hn-c-age { width: 42px; } .hn-c-pob { width: 104px; }
-  .hn-c-planta { width: 128px; } .hn-c-ref { width: 150px; } .hn-c-obs { width: auto; } .hn-c-x { width: 22px; } .hn-c-acc { width: 104px; }
+  .hn-tabla th.hn-th-tienda { text-align: left; }
+  .hn-tabla th.hn-th-fest { background: #b8437a; color: #fff; white-space: normal; line-height: 1.15; }
+  .hn-tabla td {
+    padding: 3px 5px; border-right: 1px solid #c8c8c8; border-top: 1px solid #c8c8c8;
+    vertical-align: middle; overflow: hidden; text-overflow: ellipsis; background: #fff;
+  }
+  .hn-c-fest { width: 66px; } .hn-c-ab { width: 28px; } .hn-c-dom { width: 46px; } .hn-c-grupo { width: 50px; } .hn-c-g2 { width: 30px; }
+  .hn-c-tienda { width: 200px; } .hn-c-hora { width: 44px; } .hn-c-age { width: 46px; } .hn-c-pob { width: 110px; }
+  .hn-c-planta { width: 128px; } .hn-c-ref { width: 170px; } .hn-c-obs { width: auto; } .hn-c-x { width: 22px; } .hn-c-acc { width: 104px; }
   .hn-tabla td.hn-c { text-align: center; }
-  .hn-tabla td.hn-tienda { font-weight: 700; color: var(--navy); white-space: nowrap; }
-  .hn-tabla td.hn-ref { color: #a0461d; font-weight: 600; }
-  .hn-tabla td.hn-obs { color: #b23b3b; font-weight: 700; white-space: normal; }
-  .hn-tabla td.hn-x { border-left: 1px solid var(--line); text-align: center; color: var(--ink-soft); padding-left: 0; padding-right: 0; text-overflow: clip; }
+  .hn-tabla td.hn-ab { font-weight: 700; color: #1f3d6b; }
+  .hn-tabla td.hn-dom { font-weight: 800; }
+  .hn-tabla td.hn-dom-si { background: #a9d08e; }
+  .hn-tabla td.hn-dom-vacio { background: #f8cbad; }
+  .hn-tabla td.hn-grupo { font-weight: 600; }
+  .hn-tabla td.hn-g2.hn-lleno { background: #e00000; color: #fff; font-weight: 800; font-size: 13px; }
+  .hn-tabla td.hn-tienda { font-weight: 600; color: #000; white-space: nowrap; }
+  .hn-tabla td.hn-hora, .hn-tabla td.hn-age { font-weight: 600; }
+  .hn-tabla td.hn-pob { white-space: nowrap; }
+  .hn-tabla td.hn-planta.hn-lleno { background: #ededed; font-weight: 600; }
+  .hn-tabla td.hn-ref { text-align: center; }
+  .hn-tabla td.hn-ref.hn-lleno { background: #e00000; color: #fff; font-weight: 800; font-size: 12.5px; letter-spacing: .01em; }
+  .hn-tabla td.hn-obs { text-align: center; white-space: normal; }
+  .hn-tabla td.hn-obs.hn-lleno { background: #e3e3e3; color: #000; font-weight: 800; font-size: 13px; line-height: 1.2; }
+  .hn-tabla td.hn-x { border-right: 1px dotted #8c8c8c; text-align: center; color: #595959; padding-left: 0; padding-right: 0; text-overflow: clip; }
   .hn-tabla td.hn-fest { text-align: center; font-weight: 700; color: #8a2f5c; background: #fdf3f8; }
   .hn-tabla td.hn-fest-cierre { color: #fff; background: #c26a96; }
-  .hn-tabla tr.hn-fila-extra td { border-bottom-color: #f2f3f5; padding-top: 1px; padding-bottom: 1px; }
-  .hn-tabla tr.hn-fila-tienda td { border-top: 1px solid var(--line); }
+  /* Las filas de plantas de una misma tienda van pegadas; cada tienda
+     empieza con una línea más marcada. */
+  .hn-tabla tr.hn-fila-extra td { padding-top: 2px; padding-bottom: 2px; }
+  .hn-tabla tr.hn-fila-extra td.hn-ab, .hn-tabla tr.hn-fila-extra td.hn-dom, .hn-tabla tr.hn-fila-extra td.hn-grupo,
+  .hn-tabla tr.hn-fila-extra td.hn-g2, .hn-tabla tr.hn-fila-extra td.hn-tienda, .hn-tabla tr.hn-fila-extra td.hn-hora,
+  .hn-tabla tr.hn-fila-extra td.hn-age, .hn-tabla tr.hn-fila-extra td.hn-pob { border-top-color: transparent; }
+  .hn-tabla tr.hn-fila-tienda td { border-top: 1px solid #8c8c8c; }
+  /* Sección (agencia / grupo): gris claro, nombre a la izquierda y la
+     instrucción ("SACAR POR TIENDAS"...) a la derecha. */
   .hn-tabla tr.hn-fila-sec td {
-    background: #e7ecf5; border-top: 2px solid var(--navy-soft); border-bottom: 1px solid #c9d3e4; padding: 6px 7px;
+    background: #d9d9d9; border-top: 2px solid #404040; padding: 5px 7px;
   }
-  .hn-tabla tr.hn-fila-sec td.hn-x { font-weight: 800; color: var(--navy); }
-  .hn-tabla tr.hn-fila-bloque td { background: var(--navy); color: #fff; padding: 7px 8px; border-top: 3px solid var(--amber); }
-  .hn-tabla tr.hn-fila-bloque .hn-sec-nombre { color: #fff; font-size: 13.5px; }
-  .hn-sec-nombre { font-weight: 800; color: var(--navy); font-size: 12.5px; letter-spacing: .02em; }
-  .hn-sec-instr { margin-left: 12px; font-weight: 700; color: var(--amber-dark); font-size: 11.5px; }
-  .hn-sec-nota { margin-left: 12px; font-weight: 700; color: #b23b3b; font-size: 11.5px; }
-  .hn-fila-bloque .hn-sec-instr, .hn-fila-bloque .hn-sec-nota { color: #ffd59a; }
+  .hn-sec-caja { display: flex; align-items: center; gap: 10px; }
+  .hn-sec-caja .hn-sec-nombre { flex: 0 0 42%; text-align: center; }
+  .hn-sec-der { flex: 1 1 auto; display: flex; justify-content: center; gap: 14px; flex-wrap: wrap; }
+  .hn-tabla tr.hn-fila-sec td.hn-x { font-weight: 800; color: #000; }
+  /* Bloque (RHENUS INTERNACIONAL, CANARIAS...): gris más fuerte, centrado y grande. */
+  .hn-tabla tr.hn-fila-bloque td {
+    background: #bfbfbf; color: #000; padding: 7px 8px; text-align: center;
+    border-top: 3px solid #262626;
+  }
+  .hn-tabla tr.hn-fila-bloque .hn-sec-nombre { color: #000; font-size: 16px; letter-spacing: .03em; }
+  .hn-sec-nombre { font-weight: 800; color: #000; font-size: 13px; letter-spacing: .02em; }
+  .hn-sec-instr { font-weight: 800; color: #000; font-size: 12px; }
+  .hn-sec-nota { font-weight: 800; color: #c00000; font-size: 12px; }
+  .hn-fila-bloque .hn-sec-instr, .hn-fila-bloque .hn-sec-nota { margin-left: 14px; }
+  .hn-fila-bloque .hn-sec-der { display: inline-flex; margin-left: 14px; }
 
   .hn-badge {
     display: inline-block; font-size: 10px; font-weight: 700; border-radius: 999px; padding: 1px 7px; margin-left: 6px;
@@ -4678,7 +5709,8 @@ header.topbar .brand.abre-acerca-de:hover{ opacity:.85; }
   .hn-tabla tr.hn-baja td.hn-tienda { text-decoration: line-through; color: var(--danger); }
 
   .hn-tabla tr.hn-clicable { cursor: pointer; }
-  .hn-tabla tr.hn-clicable:hover td { background: #fff8ec; }
+  .hn-tabla tr.hn-clicable:hover td:not(.hn-lleno):not(.hn-dom-si):not(.hn-dom-vacio) { background: #fff8ec; }
+  .hn-tabla tr.hn-clicable:hover td.hn-tienda { text-decoration: underline; }
   .hn-tabla td.hn-acc { text-align: right; white-space: nowrap; padding: 2px 4px; }
   .hn-acc-grupo { display: inline-flex; gap: 2px; }
   .hn-acc-grupo button {
@@ -4687,7 +5719,7 @@ header.topbar .brand.abre-acerca-de:hover{ opacity:.85; }
   }
   .hn-acc-grupo button:hover { background: #eef1f7; }
   .hn-acc-grupo button:disabled { opacity: .3; cursor: default; }
-  .hn-fila-bloque .hn-acc-grupo button { border-color: rgba(255,255,255,.3); }
+  .hn-fila-bloque .hn-acc-grupo button { border-color: #8c8c8c; }
   .hn-tabla tr.hn-fila-anadir td { padding: 3px 8px 8px; border-bottom: none; }
   .hn-fest-input {
     width: 100%; border: 1px solid transparent; background: transparent; text-align: center; font: inherit; font-weight: 700;
@@ -4703,7 +5735,7 @@ header.topbar .brand.abre-acerca-de:hover{ opacity:.85; }
   .hn-fila-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
   .hn-fila-4 .modal-campo { margin-bottom: 10px; }
   .hn-filas-ed { display: flex; flex-direction: column; gap: 6px; margin-bottom: 6px; }
-  .hn-filas-ed-fila { display: grid; grid-template-columns: 1fr 1.2fr 1.6fr 28px; gap: 6px; }
+  .hn-filas-ed-fila { display: grid; grid-template-columns: 1fr 1.2fr 1.6fr 28px 28px; gap: 6px; }
   .hn-filas-ed-fila input {
     width: 100%; box-sizing: border-box; border: 1px solid #d8dde4; border-radius: 8px; padding: 7px 9px; font-size: 12.5px;
   }
@@ -4733,40 +5765,52 @@ header.topbar .brand.abre-acerca-de:hover{ opacity:.85; }
   @media (max-width: 700px) {
     .hn-sub { display: block; margin: 4px 0 0; }
     .hn-fila-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .hn-filas-ed-fila { grid-template-columns: 1fr 1fr; }
-    .hn-filas-ed-fila input.hn-f-obs { grid-column: 1 / 2; }
+    .hn-filas-ed-fila { grid-template-columns: 1fr 1fr 28px; }
+    .hn-filas-ed-fila input.hn-f-obs { grid-column: 1 / 3; }
   }
 
-  /* Impresión de la hoja de notas: A4 apaisado, cabecera de tabla repetida
-     en cada página, sin colores de pantalla. */
-  @page hojanotas { size: A4 landscape; margin: 8mm; }
+  /* Impresión de la hoja de notas: A4 apaisado, con los mismos colores que
+     en pantalla (como el Excel), la cabecera de la tabla repetida en cada
+     página y sin cortar ninguna agrupación: si no cabe entera, pasa a la
+     página siguiente (cada sección es un <tbody>). El título de un bloque
+     (RHENUS INTERNACIONAL...) no se queda solo al final de una página. */
+  @page hojanotas { size: A4 portrait; margin: 6mm; }
   @media print {
     .hn-print { page: hojanotas; color: #000; font-family: Arial, Helvetica, sans-serif; }
+    .hn-print, .hn-print * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .hn-print-cab {
-      display: flex; justify-content: space-between; align-items: baseline; border: 1px solid #000;
-      padding: 4px 8px; margin-bottom: 6px; font-size: 12px;
+      display: flex; align-items: center; gap: 0; border: 1px solid #000; border-bottom: none;
+      font-size: 11px; background: #d9d9d9;
     }
-    .hn-print-cab span { font-size: 9px; }
-    .hn-print .hn-tabla { min-width: 0; font-size: 8.5px; color: #000; }
+    .hn-print-cab b, .hn-print-cab span { padding: 3px 8px; border-right: 1px solid #000; }
+    .hn-print-dia { min-width: 120px; }
+    .hn-print-fecha { min-width: 90px; text-align: center; background: #fff; }
+    .hn-print-nave { margin-left: auto; border-right: none !important; font-size: 9px; font-weight: 700; }
+    .hn-print .hn-tabla { min-width: 0; font-size: 9px; border-collapse: collapse; border: 1px solid #000; }
     .hn-print .hn-tabla thead { display: table-header-group; }
-    .hn-print .hn-tabla th {
-      white-space: normal; position: static; background: #d9d9d9 !important; color: #000; border: 1px solid #000; font-size: 8px; padding: 2px 3px;
-    }
-    .hn-print .hn-tabla td { border: 1px solid #999; padding: 1px 3px; color: #000; overflow: visible; }
-    .hn-print .hn-tabla td.hn-obs, .hn-print .hn-tabla td.hn-ref { color: #000; }
-    .hn-print .hn-tabla td.hn-fest { background: #fff; color: #000; }
-    .hn-print .hn-tabla td.hn-fest-cierre { background: #e0e0e0 !important; color: #000; }
+    .hn-print .hn-tabla th { position: static; white-space: normal; font-size: 8px; padding: 2px 2px; border: 1px solid #000; }
+    .hn-print .hn-tabla td { border: 1px solid #7f7f7f; padding: 1px 3px; overflow: visible; }
+    .hn-print .hn-tabla tr.hn-fila-tienda td { border-top: 1px solid #000; }
+    .hn-print .hn-tabla td.hn-g2.hn-lleno { font-size: 8.5px; }
+    .hn-print .hn-tabla td.hn-ref.hn-lleno { font-size: 8px; }
+    .hn-print .hn-tabla td.hn-obs.hn-lleno { font-size: 8.5px; }
+    .hn-print .hn-tabla tr.hn-fila-sec td { border-top: 1.5px solid #000; padding: 2px 4px; }
+    .hn-print .hn-tabla tr.hn-fila-bloque td { border-top: 2px solid #000; border-bottom: 1.5px solid #000; padding: 3px 4px; }
+    .hn-print .hn-sec-nombre { font-size: 9px; }
+    .hn-print .hn-tabla tr.hn-fila-bloque .hn-sec-nombre { font-size: 11px; }
+    .hn-print .hn-sec-instr, .hn-print .hn-sec-nota { font-size: 8px; }
+    /* Ninguna agrupación se corta entre dos páginas. */
+    .hn-print .hn-tabla tbody.hn-sec { break-inside: avoid; page-break-inside: avoid; }
     .hn-print .hn-tabla tr { break-inside: avoid; page-break-inside: avoid; }
-    .hn-print .hn-tabla tr.hn-fila-sec td { background: #eee !important; border-top: 2px solid #000; padding: 2px 4px; }
+    .hn-print .hn-tabla tbody.hn-sec-bloque { break-after: avoid; page-break-after: avoid; }
     .hn-print .hn-tabla tr.hn-fila-sec, .hn-print .hn-tabla tr.hn-fila-bloque { break-after: avoid; page-break-after: avoid; }
-    .hn-print .hn-tabla tr.hn-fila-bloque td { background: #444 !important; color: #fff; border: 1px solid #000; }
-    .hn-print .hn-sec-nombre { color: #000; font-size: 9.5px; }
-    .hn-print .hn-sec-instr, .hn-print .hn-sec-nota { color: #000; font-size: 8.5px; }
-    .hn-print .hn-fila-bloque .hn-sec-nombre, .hn-print .hn-fila-bloque .hn-sec-instr, .hn-print .hn-fila-bloque .hn-sec-nota { color: #fff; }
-    .hn-print .hn-c-fest { width: 48px; } .hn-print .hn-c-ab { width: 18px; } .hn-print .hn-c-dom { width: 48px; }
-    .hn-print .hn-c-grupo { width: 32px; } .hn-print .hn-c-g2 { width: 22px; } .hn-print .hn-c-tienda { width: 130px; }
-    .hn-print .hn-c-hora { width: 26px; } .hn-print .hn-c-age { width: 28px; } .hn-print .hn-c-pob { width: 72px; }
-    .hn-print .hn-c-planta { width: 92px; } .hn-print .hn-c-ref { width: 110px; } .hn-print .hn-c-x { width: 16px; }
+    /* A4 vertical (unos 745 px de ancho útil): columnas más estrechas. */
+    .hn-print .hn-c-fest { width: 38px; } .hn-print .hn-c-ab { width: 15px; } .hn-print .hn-c-dom { width: 24px; }
+    .hn-print .hn-c-grupo { width: 30px; } .hn-print .hn-c-g2 { width: 17px; } .hn-print .hn-c-tienda { width: 118px; }
+    .hn-print .hn-c-hora { width: 22px; } .hn-print .hn-c-age { width: 26px; } .hn-print .hn-c-pob { width: 62px; }
+    .hn-print .hn-c-planta { width: 76px; } .hn-print .hn-c-ref { width: 92px; } .hn-print .hn-c-x { width: 13px; }
+    .hn-print .hn-tabla td.hn-tienda, .hn-print .hn-tabla td.hn-pob, .hn-print .hn-tabla td.hn-planta { white-space: normal; word-break: break-word; }
+    .hn-print .hn-tabla th { font-size: 7px; padding: 2px 1px; letter-spacing: -.02em; }
   }
 
   /* Hoja de notas: bloqueo de edición */
@@ -4776,19 +5820,391 @@ header.topbar .brand.abre-acerca-de:hover{ opacity:.85; }
   .hn-bloqueada svg { color: var(--danger); flex-shrink: 0; margin-top: 2px; }
   .hn-btn-forzar { color: var(--danger) !important; }
 
-  /* ---------- BETA / DESARROLLO (ver ES_DESARROLLO en js/config.js) ---------- */
-  .desarrollo-cartel {
-    position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 20;
-    display: flex; flex-direction: column; align-items: center; gap: 2px;
-    background: #c94f4f; color: #fff; border: 2px solid #fff; border-radius: 12px;
-    padding: 8px 22px; box-shadow: 0 10px 26px rgba(0,0,0,.35); text-align: center; pointer-events: none;
+
+/* ---------------- Usuario externo (Usuarios): solo el distintivo; se da desde la base de datos ---------------- */
+.usuarios-badge-externo { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; color: #B4570B; background: #FFF1E3; border: 1px solid #FFD2AE; white-space: nowrap; }
+
+/* ---------------- Hoja de notas: colores de sección ----------------
+   Cabecera de la sección con el color y una franja a la izquierda de sus
+   tiendas. Se imprime igual (print-color-adjust en .hn-print). */
+  .hn-tabla tbody.hn-color-verde tr.hn-fila-sec td, .hn-tabla tbody.hn-color-verde tr.hn-fila-bloque td { background: #c6efce; }
+  .hn-tabla tbody.hn-color-verde tr.hn-fila td:first-child { box-shadow: inset 4px 0 0 #1e7b3a; }
+  .hn-muestra-verde { background: #c6efce !important; border-color: #1e7b3a !important; color: #1a1a1a !important; }
+  .hn-tabla tbody.hn-color-amarillo tr.hn-fila-sec td, .hn-tabla tbody.hn-color-amarillo tr.hn-fila-bloque td { background: #ffeb9c; }
+  .hn-tabla tbody.hn-color-amarillo tr.hn-fila td:first-child { box-shadow: inset 4px 0 0 #8a6d00; }
+  .hn-muestra-amarillo { background: #ffeb9c !important; border-color: #8a6d00 !important; color: #1a1a1a !important; }
+  .hn-tabla tbody.hn-color-naranja tr.hn-fila-sec td, .hn-tabla tbody.hn-color-naranja tr.hn-fila-bloque td { background: #fcd5b4; }
+  .hn-tabla tbody.hn-color-naranja tr.hn-fila td:first-child { box-shadow: inset 4px 0 0 #b4570b; }
+  .hn-muestra-naranja { background: #fcd5b4 !important; border-color: #b4570b !important; color: #1a1a1a !important; }
+  .hn-tabla tbody.hn-color-rojo tr.hn-fila-sec td, .hn-tabla tbody.hn-color-rojo tr.hn-fila-bloque td { background: #ffc7ce; }
+  .hn-tabla tbody.hn-color-rojo tr.hn-fila td:first-child { box-shadow: inset 4px 0 0 #b42318; }
+  .hn-muestra-rojo { background: #ffc7ce !important; border-color: #b42318 !important; color: #1a1a1a !important; }
+  .hn-tabla tbody.hn-color-azul tr.hn-fila-sec td, .hn-tabla tbody.hn-color-azul tr.hn-fila-bloque td { background: #bdd7ee; }
+  .hn-tabla tbody.hn-color-azul tr.hn-fila td:first-child { box-shadow: inset 4px 0 0 #1d4ed8; }
+  .hn-muestra-azul { background: #bdd7ee !important; border-color: #1d4ed8 !important; color: #1a1a1a !important; }
+  .hn-tabla tbody.hn-color-morado tr.hn-fila-sec td, .hn-tabla tbody.hn-color-morado tr.hn-fila-bloque td { background: #d9cdf2; }
+  .hn-tabla tbody.hn-color-morado tr.hn-fila td:first-child { box-shadow: inset 4px 0 0 #6b3fc0; }
+  .hn-muestra-morado { background: #d9cdf2 !important; border-color: #6b3fc0 !important; color: #1a1a1a !important; }
+  .hn-tabla tbody.hn-color-gris tr.hn-fila-sec td, .hn-tabla tbody.hn-color-gris tr.hn-fila-bloque td { background: #a6a6a6; }
+  .hn-tabla tbody.hn-color-gris tr.hn-fila td:first-child { box-shadow: inset 4px 0 0 #262626; }
+  .hn-muestra-gris { background: #a6a6a6 !important; border-color: #262626 !important; color: #1a1a1a !important; }
+  .hn-colores { display: flex; flex-wrap: wrap; gap: 6px; }
+  .hn-color-op { border: 1.5px solid var(--line); background: #d9d9d9; color: #1a1a1a; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .hn-color-op.hn-color-auto { background: #fff; }
+  .hn-color-op.hn-color-ninguno { background: #d9d9d9; }
+  .hn-color-op.activo { outline: 2.5px solid var(--navy); outline-offset: 1px; }
+
+/* ---------------- Hoja de notas: "¿cambiar también en otras hojas?" ---------------- */
+  .hn-paso-hojas { display: flex; flex-direction: column; gap: 12px; }
+  .hn-paso-texto { font-size: 13.5px; color: var(--ink); line-height: 1.45; }
+  .hn-paso-nota { font-size: 12px; color: var(--ink-soft); }
+  .hn-paso-rapidos { display: flex; flex-wrap: wrap; gap: 6px; }
+  .hn-chip.hn-chip-suave { background: transparent; color: var(--ink-soft); }
+  .hn-paso-rejilla { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fafbfc; }
+  .hn-paso-fila { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .hn-paso-fila b { width: 58px; font-size: 12.5px; color: var(--navy); }
+  .hn-paso-dia { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+  .hn-paso-dia input { width: 15px; height: 15px; margin: 0; }
+  .hn-paso-dia:has(input:checked) { border-color: var(--navy); background: #eef2f8; }
+  .hn-paso-dia.actual { background: #fff4d6; border-color: #e7c15a; cursor: default; }
+  .hn-paso-dia.no { opacity: .45; cursor: not-allowed; text-decoration: line-through; }
+  .hn-paso-leyenda { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--ink-soft); }
+  .hn-paso-leyenda .hn-paso-dia { padding: 2px 7px; font-weight: 600; font-size: 11.5px; text-decoration: none; }
+  .hn-l-ayuda-otras { margin: 6px 0 0; }
+
+/* ---------------- Hoja de notas: color de cada renglón (planta / refuerzo / obs.) ----------------
+   El color manda sobre el gris y el rojo de siempre; el refuerzo sigue en
+   letra roja para que no se pierda. */
+  .hn-filas-ed-fila .hn-f-color { border: 1.5px solid; border-radius: 8px; cursor: pointer; padding: 0; }
+  .hn-filas-ed-fila .hn-f-color:not([class*="hn-muestra-"]) { border: 1.5px dashed #b9c0ca; background: #fff; }
+  .hn-filas-ed-fila .hn-f-quitar { color: var(--danger); }
+  .hn-f-paleta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 0 2px; }
+  .hn-f-paleta .hn-color-op { padding: 4px 9px; font-size: 11.5px; color: #1a1a1a; background: #d9d9d9; border: 1.5px solid var(--line); }
+  .hn-tabla td.hn-rc.hn-ref.hn-lleno { color: #c00000; }
+  .hn-tabla td.hn-rc { color: #000; }
+  .hn-tabla td.hn-rc-verde, .hn-tabla tr.hn-clicable:hover td.hn-rc-verde { background: #c6efce !important; }
+  .hn-filas-ed-fila[data-color="verde"] input { background: #e9f7ec; border-color: #c6efce; }
+  .hn-tabla td.hn-rc-amarillo, .hn-tabla tr.hn-clicable:hover td.hn-rc-amarillo { background: #ffeb9c !important; }
+  .hn-filas-ed-fila[data-color="amarillo"] input { background: #fff8db; border-color: #ffeb9c; }
+  .hn-tabla td.hn-rc-naranja, .hn-tabla tr.hn-clicable:hover td.hn-rc-naranja { background: #fcd5b4 !important; }
+  .hn-filas-ed-fila[data-color="naranja"] input { background: #fff0e3; border-color: #fcd5b4; }
+  .hn-tabla td.hn-rc-rojo, .hn-tabla tr.hn-clicable:hover td.hn-rc-rojo { background: #ffc7ce !important; }
+  .hn-filas-ed-fila[data-color="rojo"] input { background: #fdecee; border-color: #ffc7ce; }
+  .hn-tabla td.hn-rc-azul, .hn-tabla tr.hn-clicable:hover td.hn-rc-azul { background: #bdd7ee !important; }
+  .hn-filas-ed-fila[data-color="azul"] input { background: #e8f1fa; border-color: #bdd7ee; }
+  .hn-tabla td.hn-rc-morado, .hn-tabla tr.hn-clicable:hover td.hn-rc-morado { background: #d9cdf2 !important; }
+  .hn-filas-ed-fila[data-color="morado"] input { background: #f2edfb; border-color: #d9cdf2; }
+  .hn-tabla td.hn-rc-gris, .hn-tabla tr.hn-clicable:hover td.hn-rc-gris { background: #bfbfbf !important; }
+  .hn-filas-ed-fila[data-color="gris"] input { background: #f0f0f0; border-color: #bfbfbf; }
+
+/* Hoja de notas: botón «Ver tiendas ocultas» encendido */
+  .hn-btn.activo { background: var(--navy); border-color: var(--navy); color: #fff; }
+  .hn-btn:disabled { opacity: .5; cursor: default; }
+
+/* Límite especial por fechas (viene de GIDT): celda Límite en naranja con
+   estrellita. La estrella va en ::after para que el texto de la celda siga
+   siendo solo el número (PDF/Excel lo leen con textContent). */
+table.conteo td.limite.lim-especial { color: #C2410C; font-weight: 800; white-space: nowrap; cursor: help; }
+table.conteo td.limite.lim-especial::after { content: "\2605"; margin-left: 4px; color: #F59E0B; font-size: 0.95em; }
+.limite-especial-label { color: #C2410C; }
+.emails-config-gidt.limite-especial-config { color: #C2410C; font-weight: 600; }
+.emails-config-gidt.limite-especial-config.desactivado { color: var(--ink-soft); font-weight: 500; }
+
+  /* ---------- SOBRESTOCK por nave (60 / PTA / CART.) ---------- */
+  /* Fondo grisáceo muy claro para distinguir sus tres columnas. */
+  table.conteo thead th.th-sobrestock { background: #eef0f2; color: #5b6472; }
+  table.conteo thead th.th-sobrestock:not(.th-sobrestock-nave) { border-bottom: 1px solid #dfe3e8; padding-top: 6px; padding-bottom: 4px; }
+  table.conteo thead th.th-sobrestock-nave { font-size: 10px; padding-top: 4px; padding-bottom: 6px; }
+  table.conteo td.td-sobrestock { background: #f6f7f8; }
+
+  /* Ajustar carga: qué palets se quitan (normales / sobrestock). */
+  .modal-quitar-tipo {
+    display: block; margin-top: 3px; padding: 1px 7px; border: 1px solid #d9dee7; border-radius: 10px;
+    background: #f6f7f8; color: #5b6472; font-size: 10.5px; font-weight: 600; cursor: pointer; font-family: inherit;
   }
-  .desarrollo-cartel b { font-size: 22px; letter-spacing: .18em; font-weight: 900; }
-  .desarrollo-cartel span { font-size: 11.5px; font-weight: 600; opacity: .95; }
-  .desarrollo-etiqueta {
-    display: inline-block; margin-left: 10px; vertical-align: middle;
-    background: #c94f4f; color: #fff; border-radius: 6px; padding: 3px 8px;
-    font-size: 11px; font-weight: 900; letter-spacing: .12em;
+  .modal-quitar-tipo:hover { background: #eef0f2; }
+  .modal-quitar-tipo.es-sob { background: #fdf1de; border-color: #e8c48f; color: #8a5414; }
+  .modal-quitar-tipo[hidden] { display: none; }
+  .pregunta-quitar-box { max-width: 420px; }
+  .pregunta-quitar-opcion {
+    display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; padding: 10px 12px;
+    border: 1.5px solid #dfe3ea; border-radius: 10px; background: #fff; cursor: pointer;
   }
-  html.modo-desarrollo header.topbar { box-shadow: inset 0 -3px 0 #c94f4f; }
-  header.topbar .brand .desarrollo-etiqueta { color: #fff; }
+  .pregunta-quitar-opcion.marcada { border-color: var(--navy); background: #f3f6fb; }
+  .pregunta-quitar-opcion input { margin-top: 3px; accent-color: var(--navy); }
+  .pregunta-quitar-opcion b { display: block; color: var(--navy); font-size: 14px; }
+  .pregunta-quitar-opcion small { display: block; color: #6b7686; font-size: 12px; margin-top: 2px; }
+
+  /* Rutas y tiendas: activar / desactivar el SOBRESTOCK en todas las rutas. */
+  .btn-sobrestock-todas {
+    background: #fff; color: var(--navy); border: 1px solid #d9dee7; border-radius: 7px; padding: 6px 12px;
+    font-size: 12px; font-weight: 700; display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; font-family: inherit;
+  }
+  .btn-sobrestock-todas:hover:not(:disabled) { background: #f6f7f8; }
+  .btn-sobrestock-todas:disabled { opacity: .55; cursor: default; }
+  /* «Reordenar por hora de carga» cuando las rutas no están en orden de
+     hora: naranja (se ve aunque el equipo no muestre animaciones) y, donde
+     se puedan, palpitando. */
+  #btn-plantilla-reordenar-hora.desajustado {
+    background: #fff4e6; border-color: #f59e0b; color: #b45309;
+    box-shadow: 0 0 0 0 rgba(245,158,11,.55);
+    animation: reordenarHoraPalpita 1.4s ease-in-out infinite;
+  }
+  #btn-plantilla-reordenar-hora.desajustado:hover:not(:disabled) { background: #ffe8c7; }
+  @keyframes reordenarHoraPalpita {
+    0%   { box-shadow: 0 0 0 0 rgba(245,158,11,.55); background: #fff4e6; }
+    50%  { box-shadow: 0 0 0 6px rgba(245,158,11,0); background: #ffe2b8; }
+    100% { box-shadow: 0 0 0 0 rgba(245,158,11,0); background: #fff4e6; }
+  }
+  .btn-sobrestock-todas.desactivar { color: var(--danger); border-color: #f0c7c7; }
+  .btn-sobrestock-todas.desactivar:hover:not(:disabled) { background: #fdf2f2; }
+
+  /* Rutas y tiendas: bloqueos del SOBRESTOCK de cada tienda, separados de los de las naves. */
+  .plantilla-tienda-bloqueos-sob {
+    display: flex; align-items: center; gap: 3px; margin-left: 14px; padding-left: 12px; border-left: 2px solid #dfe3e8;
+  }
+  .plantilla-tienda-bloqueos-sob-label { font-size: 10px; font-weight: 700; color: #5b6472; letter-spacing: .03em; margin-right: 3px; }
+
+/* ---------- Bloqueos y cambios · «Grupos de palets» puntuales ---------- */
+@media (min-width: 900px) {
+  .modal-box.gestor-obs.gestor-ancho.gestor-gp-ancho { max-width: 1100px; }
+}
+.gestor-gp select#gestor-gp-agrupacion { width: 100%; }
+.gestor-gp #gestor-gp-editor { margin-top: 14px; }
+.gestor-gp #gestor-gp-editor:empty { display: none; }
+.gp-aviso-info {
+  display: flex; gap: 9px; align-items: flex-start; margin-bottom: 14px;
+  background: #eef4ff; border: 1px solid #cfdcf5; color: #284a86;
+  border-radius: 10px; padding: 9px 12px; font-size: 12.5px; line-height: 1.45;
+}
+.gp-aviso-info svg { flex-shrink: 0; margin-top: 1px; }
+.gp-aviso-info b { color: #1b3566; }
+.gestor-gp .grupos2-lista {
+  max-height: max(240px, calc(100vh - 470px)); overflow-y: auto;
+  padding: 2px 6px 2px 2px; margin: -2px -6px -2px -2px; overscroll-behavior: contain;
+}
+.gp-cambios { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 6px; }
+.gp-cambios-txt { font-size: 11.5px; color: var(--ink-soft); margin-right: 2px; }
+.gp-marca {
+  font-size: 10px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase;
+  background: #fff1dc; color: #a65a00; border-radius: 5px; padding: 2px 6px;
+}
+.gp-quitados { margin-top: 8px; font-size: 12px; color: var(--ink-soft); }
+.gp-quitados b { color: var(--danger); font-weight: 700; text-decoration: line-through; }
+.gp-volver {
+  display: inline-flex; align-items: center; gap: 6px; align-self: center; margin-top: 12px;
+  background: none; border: 0; padding: 4px 6px; border-radius: 7px;
+  color: #2d5fb8; font-weight: 700; font-size: 12.5px; cursor: pointer;
+}
+.gp-volver:hover { background: #eef4ff; }
+@media (max-width: 760px) {
+  .gestor-gp .grupos2-lista { max-height: 50vh; }
+}
+/* Dentro del editor, los campos y etiquetas como en «Grupos de palets» de
+   Rutas y tiendas (sin el tamaño grande ni las mayúsculas del gestor). */
+.modal-box.gestor-obs .gestor-gp .grupos2-card-cab input[type="text"] { font-size: 13px; padding: 6px 8px; border-radius: 7px; }
+.gestor-gp .grupos2-tipo { text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 11.5px; margin: 0; color: var(--ink-soft); }
+
+/* ---------- Rutas y tiendas · casillas especiales de una doble salida ---------- */
+.plantilla-tienda-bloqueo.en-origen { background: #f0f2f6; border-color: #d5dae2; color: #6b7480; }
+.plantilla-tienda-bloqueo.en-origen:hover:not(:disabled) { background: #e4e8ee; }
+.plantilla-extras-doble { margin-left: 6px; }
+.plantilla-extras-ayuda { font-size: 12.5px; color: var(--ink-soft); margin: 0 0 4px; line-height: 1.4; }
+.plantilla-extras-modal { margin-top: 6px; }
+.plantilla-extras-modal .gestor-tipo-pill.gestor-extra-pill {
+  padding: 7px 6px; font-size: 12px; min-height: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;
+}
+.plantilla-extras-todas { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 12.5px; color: var(--ink); cursor: pointer; }
+.plantilla-extras-todas input { width: 16px; height: 16px; flex-shrink: 0; }
+
+/* ---------- Rutas y tiendas · ventana «Sobrestock por agrupación» ---------- */
+.sob-rutas-ayuda { font-size: 12.5px; color: var(--ink-soft); margin: 0 0 10px; line-height: 1.4; }
+.sob-rutas-barra { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.sob-rutas-barra input { flex: 1 1 180px; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; font-family: inherit; }
+.sob-rutas-contador { font-size: 12px; font-weight: 700; color: var(--navy); white-space: nowrap; }
+.sob-rutas-todas { background: #fff; border: 1px solid #d9dee7; border-radius: 7px; padding: 6px 10px; font-size: 12px; font-weight: 700; color: var(--navy); cursor: pointer; font-family: inherit; white-space: nowrap; }
+.sob-rutas-todas:hover { background: #f6f7f8; }
+#modal-custom > .modal-tabla-scroll.sob-rutas-lista { max-height: 52vh; padding: 4px 0; }
+.sob-rutas-fila { display: flex; align-items: center; gap: 10px; padding: 5px 12px; border-bottom: 1px solid #f0f2f5; }
+.sob-rutas-fila:last-child { border-bottom: none; }
+.sob-rutas-fila.cambiada { background: #fff8e8; }
+.sob-rutas-check { display: flex; align-items: center; gap: 9px; flex: 1 1 auto; min-width: 0; cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+.sob-rutas-check input { width: 16px; height: 16px; flex-shrink: 0; margin: 0; }
+.sob-rutas-check span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sob-rutas-dias { display: flex; gap: 3px; flex-shrink: 0; }
+.sob-dia { width: 22px; height: 22px; border-radius: 5px; border: 1px solid #d5dae2; background: #fff; color: #8a929d; font-size: 10.5px; font-weight: 800; padding: 0; cursor: pointer; font-family: inherit; }
+.sob-dia.activo { background: #e6f4ee; border-color: #a9d6c3; color: var(--ok); }
+.sob-dia.cambiado { box-shadow: 0 0 0 2px #f0b94a; }
+.sob-dia.vacio { border: 1px dashed #e7eaee; background: transparent; cursor: default; display: inline-block; }
+.sob-rutas-vacio { padding: 18px; text-align: center; color: var(--ink-soft); font-size: 13px; }
+.sob-rutas-aviso { margin-top: 10px; font-size: 12.5px; color: var(--danger); background: #fdf2f2; border: 1px solid #f0c7c7; border-radius: 8px; padding: 8px 10px; }
+.modal-confirm.peligro { background: var(--danger); border-color: var(--danger); }
+
+/* ---------- Rutas y tiendas · «Reordenar por hora de carga» ---------- */
+/* Sin scroll: la ventana se ensancha y la lista va en 2-3 columnas. */
+.modal-box:has(> #modal-custom > .reordenar-hora-lista) { max-width: 1040px; width: calc(100vw - 48px); }
+.reordenar-hora-lista {
+  display: grid; grid-auto-flow: column; grid-template-rows: repeat(var(--filas), auto);
+  grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); column-gap: 14px;
+  border: 1px solid var(--line); border-radius: 10px; padding: 4px 0;
+}
+.reordenar-hora-fila { display: grid; grid-template-columns: 24px 54px minmax(0, 1fr) auto; gap: 7px; align-items: center; padding: 4px 10px; border-bottom: 1px solid #f0f2f5; font-size: 12px; line-height: 1.3; }
+.reordenar-hora-hora { white-space: nowrap; }
+@media (max-width: 760px) {
+  .reordenar-hora-lista { grid-auto-flow: row; grid-template-rows: none; grid-template-columns: 1fr; }
+}
+.reordenar-hora-pos { font-weight: 800; color: var(--ink-soft); text-align: right; }
+.reordenar-hora-hora { font-weight: 800; color: var(--navy); }
+.reordenar-hora-fila.sin-hora .reordenar-hora-hora { color: #a0a7b1; font-weight: 600; font-style: italic; }
+.reordenar-hora-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.reordenar-hora-antes { font-size: 11px; color: #8a5a12; white-space: nowrap; }
+.reordenar-hora-fila.movida { background: #fff8e8; }
+
+/* ---------- Rutas y tiendas · bloqueo de edición por día ---------- */
+.pl-bloq-franja { display: flex; align-items: center; gap: 12px; margin: 12px 0 0; padding: 9px 14px; border-radius: 10px; font-size: 13.5px; line-height: 1.4; border: 1px solid; width: fit-content; max-width: 100%; }
+.pl-bloq-franja .ic { width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.pl-bloq-franja .tx { min-width: 0; }
+.pl-bloq-franja .tx b { font-weight: 800; }
+.pl-bloq-franja.mio { background: #ecf8f0; border-color: #bfe5cc; color: #1e6b3c; }
+.pl-bloq-franja.mio .ic { background: #d3f0dd; color: #1e7a43; }
+.pl-bloq-franja.otro { background: #fff6e8; border-color: #f6d39a; color: #8a5208; }
+.pl-bloq-franja.otro .ic { background: #fde6bf; color: #b45309; }
+.pl-bloq-btn { border: none; border-radius: 8px; padding: 8px 14px; font-weight: 800; font-size: 13px; font-family: inherit; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; white-space: nowrap; }
+.pl-bloq-btn.editar { background: var(--navy, #1c2b45); color: #fff; }
+.pl-bloq-btn.editar:hover { filter: brightness(1.15); }
+.pl-bloq-btn.terminar { background: #1e7a43; color: #fff; }
+.pl-bloq-btn.terminar:hover { filter: brightness(1.1); }
+.pl-bloq-btn.quitar { background: #fff; color: #b45309; border: 1px solid #f0c27a; padding: 6px 12px; }
+.pl-bloq-btn.quitar:hover { background: #fff3df; }
+.pl-bloq-btn.deshab, .pl-bloq-btn:disabled { background: #e9ecf1; color: #8a93a3; cursor: not-allowed; }
+.plantilla-dias button .pl-candado { display: inline-flex; margin-left: 6px; vertical-align: -1px; }
+.plantilla-dias button.pl-bloq-otro { border-color: #f0c27a !important; background: #fff6e8 !important; color: #8a5208 !important; }
+.plantilla-dias button.pl-bloq-mio { border-color: #9fd8b3 !important; background: #ecf8f0 !important; color: #1e6b3c !important; }
+.plantilla-dias button.activo.pl-bloq-otro { box-shadow: 0 0 0 2px #f0c27a; }
+.plantilla-dias button.activo.pl-bloq-mio { box-shadow: 0 0 0 2px #9fd8b3; }
+@media (max-width: 700px) {
+  .pl-bloq-franja { width: auto; flex-wrap: wrap; }
+}
+
+/* ---------- Bloqueos y cambios · grupos plegables por tipo ---------- */
+.fg-grupo { border: 1px solid #d9e3f5; border-radius: 9px; background: #eef3fc; overflow: hidden; flex-shrink: 0; }
+.fg-grupo.puntual { border-color: #cbe7d9; background: #eaf6f0; }
+.fg-cab { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 9px; background: none; border: none; cursor: pointer; text-align: left; font-family: inherit; }
+.fg-cab:hover { background: rgba(255,255,255,.45); }
+.fg-ic { width: 22px; height: 22px; border-radius: 6px; background: #d6e3fa; color: #2f5fb3; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.fg-grupo.puntual .fg-ic { background: #c9e8d9; color: #1e6b4f; }
+.fg-tit { font-weight: 800; font-size: 12.5px; color: var(--ink); flex: 1; min-width: 0; }
+.fg-tit small { display: block; font-weight: 600; font-size: 10.5px; color: var(--ink-soft); margin-top: 2px; line-height: 1.35; }
+.fg-num { background: #2f5fb3; color: #fff; font-weight: 800; font-size: 11px; border-radius: 999px; padding: 2px 8px; flex-shrink: 0; }
+.fg-grupo.puntual .fg-num { background: #1e7a55; }
+.fg-chev { color: var(--ink-soft); flex-shrink: 0; transition: transform .15s; }
+.fg-grupo.abierto .fg-chev { transform: rotate(90deg); }
+.fg-cuerpo { display: none; padding: 0 6px 6px; }
+.fg-grupo.abierto .fg-cuerpo { display: block; }
+.fg-sub { font-size: 10.5px; font-weight: 800; color: #2f5fb3; text-transform: uppercase; letter-spacing: .02em; padding: 7px 4px 4px; display: flex; gap: 6px; align-items: center; }
+.fg-grupo.puntual .fg-sub { color: #1e6b4f; }
+.fg-sub span { background: #d6e3fa; border-radius: 999px; padding: 0 6px; }
+.fg-grupo.puntual .fg-sub span { background: #c9e8d9; }
+.fg-fila { display: flex; align-items: flex-start; gap: 4px; background: #fff; border-radius: 7px; padding: 5px 7px; margin-bottom: 4px; font-size: 12px; line-height: 1.3; }
+.fg-fila-txt { flex: 1; min-width: 0; }
+.fg-fila-txt b { font-weight: 700; color: var(--ink); }
+.fg-fila-txt small { display: block; color: var(--ink-soft); font-size: 10.5px; margin-top: 1px; }
+
+/* ---------- Rutas y tiendas · «Rutas detalladas» ---------- */
+.modal-box:has(> #modal-custom .rd-tabla) { max-width: 1240px !important; width: calc(100vw - 48px) !important; max-height: calc(100vh - 16px) !important; padding-top: 16px; padding-bottom: 14px; }
+.modal-box:has(> #modal-custom .rd-tabla) > .modal-actions { margin-top: 12px; }
+.rd-aviso { background: #fff4e6; border: 1px solid #f6d39a; color: #8a5208; border-radius: 8px; padding: 8px 11px; font-size: 12.5px; font-weight: 600; margin-bottom: 10px; }
+.rd-tabla { max-height: calc(100vh - 160px); overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; }
+.rd-fila { display: grid; grid-template-columns: 34px minmax(0, 2fr) minmax(0, 1fr) 130px 70px minmax(0, 1.4fr) 34px; gap: 8px; align-items: center; padding: 1px 10px; min-height: 26px; border-bottom: 1px solid #f0f2f5; font-size: 12.5px; }
+.rd-fila:last-child { border-bottom: none; }
+.rd-fila:not(.rd-cab):hover { background: #f8f9fb; }
+.rd-cab { position: sticky; top: 0; background: #f4f6fa; font-size: 10.5px; font-weight: 800; color: var(--ink-soft); text-transform: uppercase; letter-spacing: .03em; z-index: 1; }
+.rd-pos { font-weight: 800; color: var(--ink-soft); text-align: right; }
+.rd-nombre { font-weight: 700; color: var(--ink); }
+.rd-hora { font-weight: 800; color: var(--navy); white-space: nowrap; }
+.rd-num { text-align: center; }
+.rd-casillas { display: flex; flex-wrap: wrap; gap: 3px; }
+.rd-casillas em { font-style: normal; font-size: 10px; font-weight: 700; background: #e8eefb; color: #2f5fb3; border-radius: 5px; padding: 1px 5px; }
+.rd-casillas i { color: var(--ink-soft); font-style: normal; }
+.rd-editar { background: none; border: none; color: var(--ink-soft); border-radius: 6px; padding: 3px; cursor: pointer; }
+.rd-editar:hover { background: #eef1f7; color: var(--navy); }
+.rd-nota { margin: 8px 0 0; font-size: 11.5px; color: var(--ink-soft); }
+@media (max-width: 700px) {
+  .rd-fila { grid-template-columns: 26px minmax(0, 1fr) 70px 30px; }
+  .rd-fila > span:nth-child(3), .rd-fila > span:nth-child(5), .rd-fila > span:nth-child(6) { display: none; }
+}
+
+/* ---------- Actualización: «dentro de 10 segundos» ---------- */
+.act-pie { display: flex; flex-direction: column; gap: 8px; }
+.act-boton.act-boton-luego { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+.act-boton.act-boton-luego:hover { background: var(--bg); }
+.act-cuenta-atras {
+  position: fixed; top: calc(env(safe-area-inset-top, 0px) + 10px); left: 50%; transform: translateX(-50%);
+  z-index: 10040; display: flex; align-items: center; gap: 12px;
+  background: #fff4e6; border: 1px solid #f0c27a; color: #8a5208; border-radius: 12px;
+  padding: 8px 10px 8px 8px; box-shadow: 0 10px 30px rgba(0,0,0,.18); max-width: calc(100vw - 20px);
+}
+.act-cuenta-num {
+  width: 38px; height: 38px; border-radius: 50%; background: #f59e0b; color: #fff; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 18px; font-variant-numeric: tabular-nums;
+}
+.act-cuenta-txt { font-size: 13.5px; line-height: 1.3; }
+.act-cuenta-txt b { font-weight: 800; }
+.act-cuenta-txt small { display: block; font-size: 12px; opacity: .85; }
+.act-cuenta-atras button {
+  border: none; background: #b45309; color: #fff; font-weight: 800; font-size: 12.5px; font-family: inherit;
+  border-radius: 8px; padding: 8px 12px; cursor: pointer; white-space: nowrap;
+}
+.act-cuenta-atras button:hover { filter: brightness(1.1); }
+
+/* ---------- Ventana encima de otra (p. ej. lápiz desde «Rutas detalladas») ----------
+   La de detrás se queda abierta y desenfocada. */
+.modal-encima-overlay {
+  position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center; padding: 20px;
+  background: rgba(20, 26, 36, .35);
+  backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+}
+.modal-encima-box { position: relative; width: 100%; max-width: 420px !important; animation: none; }
+.rd-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.rd-chips-aviso { margin-top: 8px; background: #fceded; color: #a33; border-radius: 7px; padding: 7px 10px; font-size: 12px; font-weight: 600; }
+.rd-chips-aviso[hidden] { display: none; }
+.modal-encima-box { max-width: 480px !important; }
+
+/* Tienda repetida en la misma ruta (solo conteos especiales) */
+.plantilla-tienda.repetida { background: #f4f1fd; box-shadow: inset 3px 0 0 #7f77dd; }
+.plantilla-tienda.repetida .nombre { flex: 0 1 auto; }
+.plantilla-tienda-repetida-badge {
+  display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: 8px;
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
+  background: #e4e0fb; color: #3c3489; border-radius: 10px; padding: 2px 8px; white-space: nowrap;
+}
+.plantilla-tienda-repetida-txt { font-size: 11.5px; color: #534ab7; margin-left: 6px; flex: 1 1 auto; min-width: 0; }
+.plantilla-tienda-repetir {
+  background: none; border: none; color: #534ab7; border-radius: 6px; padding: 6px; flex-shrink: 0; cursor: pointer;
+}
+.plantilla-tienda-repetir:hover { background: #eeebfc; color: #3c3489; }
+.plantilla-ruta-contador.repetidas { background: #eeebfc; color: #3c3489; border: 1px solid #cecbf6; }
+.icono-tienda-repetida {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: -2px;
+  margin-left: 6px; width: 20px; height: 20px; border-radius: 50%;
+  background: #e4e0fb; color: #3c3489; cursor: help;
+}
+@media (max-width: 760px) {
+  .plantilla-tienda-repetida-txt { display: none; }
+}
+@media print {
+  .hi-nombre .icono-tienda-repetida { background: none; border: 1px solid #3c3489; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* Inicio por naves en el móvil: las 3 columnas (y AMBAS NAVES) una debajo
+   de otra, cada una con su scroll si tiene muchas rutas. */
+@media (max-width: 640px) {
+  .inicio-naves3 { grid-template-columns: 1fr; grid-template-rows: none; }
+  .inicio-tabla-naves { overflow-y: auto; }
+  .inicio-nave-lista { max-height: 50vh; }
+  .inicio-nave-ancha { max-height: none; }
+  .inicio-nave-ancha-filas { grid-template-columns: 1fr; }
+  .inicio-nave-ancha-cab .inicio-nf-cab:not(:first-child) { display: none; }
+  .inicio-card-header:has(.inicio-btn-naves) { flex-wrap: wrap; }
+  .inicio-card-header:has(.inicio-btn-naves) .inicio-contadores { flex-wrap: wrap; }
+}

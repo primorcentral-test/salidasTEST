@@ -72,10 +72,62 @@ setInterval(function () {
 
 const SVG_SOBRE_ = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>';
 const SVG_CANDADO_CARGA_ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
-const SVG_MENU_PREVISION_ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>';
+const SVG_CAMION_AJUSTANDO_ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="7" width="13" height="10" rx="1.5"/><path d="M14 10h4l3 3v4h-7"/><circle cx="6" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></svg>';
+
+/* ---------------- AJUSTE DE CARGA EN CURSO ----------------
+ * Mientras alguien tiene abierta la ventana de "Ajustar carga" de una
+ * agrupación, el servidor no deja meter palets en ella a nadie más. Aquí se
+ * mantiene vivo ese bloqueo ("latido" cada 30 s; si se pierde, el servidor
+ * lo quita solo a los 2 min) y se suelta en cuanto se cierra la ventana. */
+let AJUSTE_CARGA_ACTIVO_ = null;
+function vigilarAjusteCarga_(dia, nombre, fecha) {
+  pararAjusteCarga_();
+  const a = { dia: dia, nombre: nombre, fecha: fecha };
+  a.latido = setInterval(function () {
+    llamarApi_('empezarAjusteCarga', [dia, nombre, fecha]).catch(function () {});
+  }, 30000);
+  // Se suelta al cerrarse la ventana (guardar, cancelar, X o Escape).
+  a.vigia = setInterval(function () {
+    const ov = document.getElementById('modal-overlay');
+    if (!ov || ov.style.display === 'none') pararAjusteCarga_();
+  }, 1000);
+  AJUSTE_CARGA_ACTIVO_ = a;
+}
+function pararAjusteCarga_() {
+  const a = AJUSTE_CARGA_ACTIVO_;
+  if (!a) return;
+  AJUSTE_CARGA_ACTIVO_ = null;
+  clearInterval(a.latido);
+  clearInterval(a.vigia);
+  llamarApi_('terminarAjusteCarga', [a.dia, a.nombre, a.fecha]).catch(function () {});
+}
+/** Otra persona ya tiene abierta la ventana de ajustar esta carga.
+ *  texto (opcional): mensaje completo en lugar del de siempre. */
+function mostrarAvisoAjusteCargaOcupado_(nombreAgrupacion, res, texto) {
+  const box = document.getElementById('modal-box');
+  box.classList.remove('ancho', 'peligro', 'usuario-form', 'gestor-obs');
+  box.classList.add('medio');
+  document.getElementById('modal-title').style.display = '';
+  document.getElementById('modal-title').textContent = 'Ya están ajustando esta carga';
+  document.getElementById('modal-text').style.display = 'block';
+  document.getElementById('modal-text').textContent = texto || (nombreLegible_(res.por || 'Otra persona') + ' está ajustando la carga de ' +
+    parsearNombreAgrupacion(nombreAgrupacion).titulo + (res.desde ? ' desde las ' + res.desde : '') + '. Cuando termine podrás abrirla tú.');
+  document.getElementById('modal-textarea').style.display = 'none';
+  const custom = document.getElementById('modal-custom');
+  custom.style.display = 'none';
+  custom.innerHTML = '';
+  document.getElementById('modal-actions').innerHTML = '<button class="modal-confirm" id="modal-confirm-btn">Entendido</button>';
+  document.getElementById('modal-overlay').style.display = 'flex';
+  document.getElementById('modal-confirm-btn').onclick = cerrarModal;
+}
+
+const SVG_MENU_PREVISION_ ='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4z"/></svg>';
 const SVG_MENU_DEFINITIVO_ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>';
 const SVG_MENU_INFORMATICA_ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
 const SVG_MENU_CAMION_ = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h15v13H3z"/><path d="M18 8h3l3 3v5h-6"/><circle cx="7.5" cy="18.5" r="2.5"/><circle cx="17.5" cy="18.5" r="2.5"/></svg>';
+const SVG_MENU_FACTURAR_ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2h9l5 5v15H6z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/></svg>';
+const SVG_OJO_FACTURA_ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const SVG_CHECK_FACTURA_ = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>';
 const SVG_DESCARGA_ = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>';
 // Hojita de color con el tipo (PDF / XLS / PDF+) para el menú de descargas.
 function SVG_DOC_(color, texto, tam) {
@@ -184,16 +236,32 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
     ((seccion.puedeInformatica !== undefined ? seccion.puedeInformatica : seccion.editable) !== false
       ? '<button type="button" class="btn-header-informatica" title="Enviar la previsión de carga solo a transporte@primor.eu (no bloquea el conteo, se puede volver a enviar)">' + SVG_MENU_INFORMATICA_ + '<span>Enviar a informática</span></button>'
       : '');
+  // «Facturar» (email aparte a contabilidad): solo en las rutas con FACTURAR
+  // activo en Rutas y tiendas (o si ya se envió). Se envía una sola vez:
+  // después sale con el check verde y un ojo para ver lo que se mandó.
+  const fact = seccion.facturacion || null;
+  const htmlFacturar_ = !fact ? '' : (
+    '<div class="menu-envios-sep"></div>' +
+    (fact.enviada
+      ? '<div class="menu-facturar-fila">' +
+          '<span class="btn-header-facturar enviada" title="Facturación enviada a contabilidad">' + SVG_CHECK_FACTURA_ +
+            '<span class="txt"><span>Facturar</span><small>Enviada · ' + escapeHtml([nombreLegible_(fact.enviada.usuario || fact.enviada.por), fact.enviada.hora].filter(Boolean).join(' · ')) + '</small></span></span>' +
+          '<button type="button" class="btn-ver-facturacion" title="Ver lo que se envió a contabilidad" aria-label="Ver lo que se envió">' + SVG_OJO_FACTURA_ + '</button>' +
+        '</div>'
+      : '<button type="button" class="btn-header-facturar' + (fact.ajustada ? '' : ' sin-ajustar') + '" title="' + (fact.ajustada ? 'Enviar la facturación a contabilidad (palets por tienda, se puede repartir en fechas)' : 'Para facturar, primero hay que ajustar la carga') + '">' + SVG_MENU_FACTURAR_ +
+          '<span class="txt"><span>Facturar</span>' + (fact.ajustada ? '' : '<small>Primero ajusta la carga</small>') + '</span></button>')
+  );
   // El sobre también enseña lo que ya se ha enviado (previsión en azul,
   // definitivo en verde, con una marca ✓ y el detalle arriba del menú),
   // así que se pinta aunque ya no quede ningún envío por hacer.
-  const htmlMenuEnvios_ = (htmlBotonesEnvio_ || seccion.previsionEnviada || seccion.estado === 'enviado')
+  const htmlMenuEnvios_ = (htmlBotonesEnvio_ || htmlFacturar_ || seccion.previsionEnviada || seccion.estado === 'enviado')
     ? '<span class="envios-wrap">' +
         '<button type="button" class="btn-menu-envios btn-menu-email" title="Enviar por email" aria-label="Enviar por email" aria-haspopup="true" aria-expanded="false">' + SVG_SOBRE_ + '<span class="sobre-marca" hidden>✓</span></button>' +
         '<div class="menu-envios" role="menu" hidden>' +
           '<div class="menu-envios-estado" hidden></div>' +
           htmlBotonesEnvio_ +
           '<div class="menu-envios-aviso" hidden>Guardando el conteo…</div>' +
+          htmlFacturar_ +
         '</div>' +
       '</span>'
     : '';
@@ -224,6 +292,8 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
     '<div class="info"><div class="name-row">' +
     '<span class="name">' + escapeHtml(partes.titulo) + '</span>' +
     '<div class="name-row-datos">' + badgeUbicacion +
+    // Agrupación puntual: añadida solo para este día desde Bloqueos y cambios.
+    (seccion.puntual ? '<span class="badge-agr-puntual" title="Agrupación puntual: solo sale este día (se añadió desde Bloqueos y cambios)">SOLO ESTE DÍA</span>' : '') +
     '<span class="count">' + seccion.tiendas.filter(function (t) { return !t.salePorExcepcion; }).length + ' tienda(s)</span>' +
     badgeEstadoCabecera_(seccion) +
     '</div>' +
@@ -236,13 +306,17 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
       '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg>' +
       'CARGA NO AJUSTADA POR UN RESPONSABLE</span>' +
     '</div></div>' +
-    // Botones de la derecha en un bloque de ancho mínimo fijo: así la
-    // columna de ubicación / pestañas queda a la misma altura en todas las
-    // agrupaciones, tengan más o menos botones.
+    // Bloque de la derecha: arriba los botones y debajo los contadores
+    // (Viernes, Domingo, palets), cada fila en su propio bloque para que el
+    // bloque mida solo lo que ocupan (en el móvil van todos en una fila, ver
+    // .seccion-header-contadores / -botones en styles.css).
     '<div class="seccion-header-controles">' +
+    '<span class="seccion-header-contadores">' +
     (seccion.tieneViernes ? '<span class="badge-total-viernes" title="Palets de VIERNES: suman al TOTAL de cada tienda, pero no al total de palets de la carga">Viernes:&nbsp;<span class="total-viernes-valor">0</span></span>' : '') +
     (seccion.tieneCasillaDomingo ? '<span class="badge-total-domingo" title="Palets de DOMINGO: suman al TOTAL de cada tienda, pero no al total de palets de la carga">Domingo:&nbsp;<span class="total-domingo-valor">0</span></span>' : '') +
     '<span class="badge-total-palets"><span class="total-palets-valor">0</span>&nbsp;palets</span>' +
+    '</span>' +
+    '<span class="seccion-header-botones">' +
     htmlBotonListaCarga_(seccion) +
     htmlMenuEnvios_ +
     htmlMenuDescargas_ +
@@ -252,6 +326,7 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
       ? '<span class="verif-wrap"></span>'
       : '') +
     '<button type="button" class="btn-candado-carga" hidden aria-label="Conteo bloqueado">' + SVG_CANDADO_CARGA_ + '</button>' +
+    '</span>' +
     '</div>' +
     '<button type="button" class="btn-toggle-colapsar" title="Contraer / expandir">' +
     '<svg class="chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>' +
@@ -310,8 +385,9 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
     if (viejo && claseNueva === claseBotonCarga_) return; // ya está como debe: no tocar el DOM
     claseBotonCarga_ = claseNueva;
     if (viejo) viejo.remove();
-    const badge = header.querySelector('.badge-total-palets');
-    if (nuevo && badge) badge.insertAdjacentElement('afterend', nuevo);
+    // El camioncito va el primero de la fila de botones.
+    const botones = header.querySelector('.seccion-header-botones');
+    if (nuevo && botones) botones.insertBefore(nuevo, botones.firstChild);
     bindBotonListaCarga_();
   }
   bindBotonListaCarga_();
@@ -384,14 +460,34 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
       const domingoInput = tr.querySelector('input[data-campo="casillaDomingo"]');
       const vie = viernesInput && viernesInput.value !== '' ? (parseFloat(viernesInput.value) || 0) : 0;
       const dom = domingoInput && domingoInput.value !== '' ? (parseFloat(domingoInput.value) || 0) : 0;
+      let sobrestock = 0;
+      const sobPartes = [];
+      const NOMBRE_NAVE_ = { c60: 'GAITE', pta: 'PTA', cart: 'CARTAMA' };
+      CAMPOS_SOBRESTOCK_.forEach(function (x) {
+        const inp = tr.querySelector('input[data-campo="' + x.campo + '"]');
+        if (!inp || inp.classList.contains('celda-otra-agencia')) return;
+        const n = parseFloat(inp.value) || 0;
+        sobrestock += n;
+        if (n) sobPartes.push(NOMBRE_NAVE_[x.nave] + ' (' + n + ')');
+      });
       filas.push({
         nombre: nombre,
         contados: isNaN(valor) ? 0 : valor,
         limite: parseFloat(tr.getAttribute('data-limite')),
-        otros: vie + dom
+        otros: vie + dom,
+        sobrestock: sobrestock,
+        sobrestockTexto: sobPartes.join(', ').replace(/, ([^,]*)$/, ' y $1')
       });
     });
     return filas;
+  }
+  // Palets de SOBRESTOCK que se decidió quitar de una tienda al ajustar la
+  // carga (0 si no se eligió o la carga es de antes de esto).
+  function quitarSobrestockCarga_(nombre) {
+    const c = seccion.carga;
+    if (!c || !Array.isArray(c.lista)) return 0;
+    const t = c.lista.find(function (x) { return x.tienda === nombre; });
+    return t && typeof t.quitarSobrestock === 'number' ? t.quitarSobrestock : 0;
   }
   function cargaEditable_() {
     const c = seccion.carga;
@@ -503,8 +599,20 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
   function tituloBloqueo_() {
     return (seccion.carga && seccion.carga.origen === 'prevision') ? 'Previsión enviada' : 'Carga ajustada';
   }
+  // Quitar el candado de la carga: administradores y usuarios con el
+  // permiso «Ajustar carga» (el servidor lo comprueba igual). Para ellos el
+  // candado funciona como para un administrador.
+  function puedeDesbloquearCarga_() {
+    return tienePermiso('ajustar_carga');
+  }
   function bloqueadoParaMi_() {
-    return editable && !esAdmin() && hayCargaAjustada_();
+    return editable && ((!puedeDesbloquearCarga_() && hayCargaAjustada_()) || ajusteAjeno_());
+  }
+  // Otra persona tiene ahora abierta la ventana de "Ajustar carga" de esta
+  // agrupación: nadie más puede meter palets (el servidor también lo
+  // rechaza) hasta que la guarde o la cancele.
+  function ajusteAjeno_() {
+    return !!(seccion.ajusteEnCurso && !seccion.ajusteEnCurso.mio);
   }
   function quienAjusto_() {
     const c = seccion.carga || {};
@@ -564,6 +672,8 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
       tableWrap.querySelectorAll('.bloq-carga').forEach(function (el) { el.disabled = false; el.classList.remove('bloq-carga'); });
     }
     panel.classList.toggle('carga-bloqueada', bloqueado);
+    // Candado en "Acceso rápido a agrupación".
+    actualizarMenuRapidoItem_(seccion);
 
     // Candado de la cabecera (solo si la agrupación aún se puede tocar).
     const candado = header.querySelector('.btn-candado-carga');
@@ -571,24 +681,34 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
       const defHoy = definitivoDesbloqueable_();
       candado.hidden = !((hay && editable) || defHoy);
       const quien = quienAjusto_();
-      if (defHoy) candado.title = esAdmin()
+      if (defHoy) candado.title = puedeDesbloquearCarga_()
         ? 'Definitivo enviado. Pulsa para desbloquearlo (deshace el envío; solo el mismo día).'
         : 'Definitivo enviado: si hay que cambiar algo, avisa a un responsable.';
-      else candado.title = esAdmin()
+      else candado.title = puedeDesbloquearCarga_()
         ? 'Conteo bloqueado: ' + motivoBloqueo_() + (quien ? ' (' + quien + ')' : '') + '. Pulsa para desbloquearlo.'
         : 'Conteo bloqueado: ' + motivoBloqueo_() + (quien ? ' (' + quien + ')' : '') + '.';
     }
 
     // Aviso encima de la tabla.
-    if (hay && editable) {
+    if (editable && ajusteAjeno_()) {
+      const aj = seccion.ajusteEnCurso;
+      avisoBloqueo.hidden = false;
+      avisoBloqueo.classList.add('ajustando');
+      avisoBloqueo.innerHTML = SVG_CAMION_AJUSTANDO_ +
+        '<span class="aviso-carga-texto"><b>Conteo bloqueado</b> · ' + escapeHtml(nombreLegible_(aj.por || '')) +
+        ' está ajustando la carga' + (aj.desde ? ' (desde las ' + escapeHtml(aj.desde) + ')' : '') + '. No se pueden meter palets.</span>' +
+        '<span class="aviso-carga-accion">Avisa a un responsable</span>';
+    } else if (hay && editable) {
+      avisoBloqueo.classList.remove('ajustando');
       const quien = quienAjusto_();
       avisoBloqueo.hidden = false;
       const c = seccion.carga || {};
       avisoBloqueo.innerHTML = SVG_CANDADO_CARGA_ +
         '<span class="aviso-carga-texto"><b>Conteo bloqueado</b> · ' + escapeHtml(tituloBloqueo_()) +
         (c.por ? ' por ' + escapeHtml(nombreLegible_(c.por)) : '') + (c.hora ? ' a las ' + escapeHtml(c.hora) : '') + '</span>' +
-        '<span class="aviso-carga-accion">' + (esAdmin() ? 'Pulsa el candado para desbloquearlo' : 'Avisa a un responsable') + '</span>';
+        '<span class="aviso-carga-accion">' + (puedeDesbloquearCarga_() ? 'Pulsa el candado para desbloquearlo' : 'Avisa a un responsable') + '</span>';
     } else {
+      avisoBloqueo.classList.remove('ajustando');
       avisoBloqueo.hidden = true;
       avisoBloqueo.innerHTML = '';
     }
@@ -651,8 +771,37 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
 
   // Copia de solo lectura de la tabla real con los números de la carga
   // ajustada. Lo que se quita en cada tienda se reparte en el orden de
-  // siempre: primero PTA, luego CART. y por último 60. Las casillas que
-  // cambian salen en azul (con lo contado al pasar el ratón).
+  // siempre: primero PTA, luego CART. y por último 60. Si al ajustar se
+  // eligió quitar palets de SOBRESTOCK (carga.lista[].quitarSobrestock),
+  // esos salen antes de las casillas de sobrestock (mismo orden) y el
+  // resto de las normales; si no quedan normales, del sobrestock que
+  // quede. Las casillas que cambian salen en azul (con lo contado al
+  // pasar el ratón).
+  // Globo rojo en la esquina de la casilla ajustada con los palets que se
+  // quitan de esa nave ("−2"). Va montado encima de la esquina (no ocupa
+  // sitio): la casilla y la fila se quedan donde estaban. Si una misma
+  // casilla se toca dos veces (normales y luego sobrestock), se suma.
+  function marcarQuitados_(inp, q) {
+    let wrap = inp.parentNode;
+    if (!wrap.classList || !wrap.classList.contains('celda-ajuste-wrap')) {
+      wrap = document.createElement('span');
+      wrap.className = 'celda-ajuste-wrap';
+      inp.parentNode.insertBefore(wrap, inp);
+      wrap.appendChild(inp);
+    }
+    let globo = wrap.querySelector('.celda-quitado');
+    if (!globo) {
+      globo = document.createElement('span');
+      globo.className = 'celda-quitado';
+      globo.setAttribute('data-quitados', '0');
+      wrap.appendChild(globo);
+    }
+    const total = (parseFloat(globo.getAttribute('data-quitados')) || 0) + q;
+    globo.setAttribute('data-quitados', total);
+    globo.textContent = '\u2212' + total;
+    globo.title = total === 1 ? 'Se quita 1 palet' : 'Se quitan ' + total + ' palets';
+  }
+
   function pintarVistaAjustada_() {
     const ajustes = ajustesParaVista_();
     const original = tableWrap.querySelector('table.conteo');
@@ -672,18 +821,28 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
       const contados = parseFloat(totalIn.value) || 0;
       const cargar = Number(ajustes[nombre]) || 0;
       let quitar = contados - cargar;
-      ['pta', 'cart', 'c60'].forEach(function (campo) {
-        if (quitar <= 0) return;
-        const inp = tr.querySelector('input[data-campo="' + campo + '"]');
-        if (!inp || inp.classList.contains('celda-no') || inp.classList.contains('celda-otra-agencia')) return;
-        const v = parseFloat(inp.value) || 0;
-        const q = Math.min(v, quitar);
-        if (q <= 0) return;
-        inp.value = v - q;
-        inp.classList.add('celda-ajustada');
-        inp.title = 'Contado: ' + v + ' · se quita' + (q === 1 ? ' 1 palet' : 'n ' + q + ' palets');
-        quitar -= q;
-      });
+      const ordenNaves = ['pta', 'cart', 'c60'];
+      const ordenSob = ordenNaves.map(function (n) { return CAMPOS_SOBRESTOCK_.find(function (x) { return x.nave === n; }).campo; });
+      function quitarDe(campos, maximo) {
+        let resto = Math.min(maximo, quitar);
+        campos.forEach(function (campo) {
+          if (resto <= 0) return;
+          const inp = tr.querySelector('input[data-campo="' + campo + '"]');
+          if (!inp || inp.classList.contains('celda-no') || inp.classList.contains('celda-otra-agencia')) return;
+          const v = parseFloat(inp.value) || 0;
+          const q = Math.min(v, resto);
+          if (q <= 0) return;
+          inp.value = v - q;
+          inp.classList.add('celda-ajustada');
+          inp.title = 'Contado: ' + v + ' · se quita' + (q === 1 ? ' 1 palet' : 'n ' + q + ' palets');
+          marcarQuitados_(inp, q);
+          resto -= q;
+          quitar -= q;
+        });
+      }
+      quitarDe(ordenSob, quitarSobrestockCarga_(nombre));
+      quitarDe(ordenNaves, Infinity);
+      quitarDe(ordenSob, Infinity);
       totalIn.value = cargar;
       const vis = tr.querySelector('input[data-campo="totalVisual"]');
       let totalVisto = cargar;
@@ -698,7 +857,9 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
       const pesoIn = tr.querySelector('input[data-campo="peso"]');
       if (pesoIn && !pesoIn.classList.contains('celda-otra-agencia') && typeof PESO_PALET_KG !== 'undefined') {
         const n = function (c) { const i = tr.querySelector('input[data-campo="' + c + '"]'); return i ? (parseFloat(i.value) || 0) : 0; };
-        const kg = n('c60') * PESO_PALET_KG.c60 + n('pta') * PESO_PALET_KG.pta + n('cart') * PESO_PALET_KG.cart;
+        const kg = (n('c60') + sobrestockDeNave_(tr, 'c60')) * PESO_PALET_KG.c60 +
+          (n('pta') + sobrestockDeNave_(tr, 'pta')) * PESO_PALET_KG.pta +
+          (n('cart') + sobrestockDeNave_(tr, 'cart')) * PESO_PALET_KG.cart;
         pesoIn.value = kg || '';
       }
       tr.classList.add('fila-ajustada');
@@ -716,8 +877,8 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
     attachValidacionGrupos(vistaAjustadaWrap);
   }
 
-  // Candado: el administrador desbloquea (con confirmación); el resto solo
-  // ve quién lo bloqueó.
+  // Candado: el administrador o quien tenga «Ajustar carga» desbloquea (con
+  // confirmación); el resto solo ve quién lo bloqueó.
   // Con el definitivo ya enviado HOY, el mismo candado sirve para
   // desbloquearlo (lo que antes hacía la papelera "Deshacer envío"):
   // se quita la marca de enviado y se recuperan los datos para editar.
@@ -726,7 +887,7 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
   }
   function desbloquearDefinitivo_() {
     const titulo = parsearNombreAgrupacion(seccion.nombre).titulo;
-    if (!esAdmin()) {
+    if (!puedeDesbloquearCarga_()) {
       mostrarModalCandado_({
         titulo: 'Conteo bloqueado', agrupacion: titulo, fechaTexto: formatearFechaLarga(fecha),
         ficha: [['Motivo', 'Definitivo enviado'], ['Por', nombreLegible_(seccion.enviadoPor)], ['Hora', seccion.horaEnvio]],
@@ -774,7 +935,7 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
     if (!hayCargaAjustada_()) return;
     const titulo = parsearNombreAgrupacion(seccion.nombre).titulo;
     const quien = quienAjusto_();
-    if (!esAdmin()) {
+    if (!puedeDesbloquearCarga_()) {
       mostrarModalCandado_({
         titulo: 'Conteo bloqueado', agrupacion: titulo, fechaTexto: formatearFechaLarga(fecha),
         ficha: fichaBloqueo_(),
@@ -796,7 +957,7 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
       onConfirmar: desbloquearCarga_
     });
   }
-  // Desbloquear (solo administradores, el servidor lo comprueba): borra la
+  // Desbloquear (administradores o permiso «Ajustar carga»; el servidor lo comprueba): borra la
   // carga ajustada si la hay y apunta el desbloqueo. Todos los ordenadores
   // lo ven con el autorefresco (seccion.carga.desbloqueada).
   function desbloquearCarga_() {
@@ -806,6 +967,7 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
         seccion.carga = carga || null;
         delete VISTA_CONTEO_REAL_[fecha + '|' + seccion.nombre];
         actualizarEstadoCarga_();
+        refrescarFacturacion_();
         cerrarModal();
         mostrarToast('Conteo desbloqueado: ya se ve el conteo real');
       })
@@ -855,8 +1017,12 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
     // tocar palets y sin bloquear el conteo), también con el definitivo enviado.
     const onMatriculas = (info && tienePermiso('ajustar_carga') && ((c && c.origen === 'definitivo') || puede))
       ? function (camiones) { abrirMatriculas_(camiones, info.tipo); } : null;
+    // Límite de palets de cada tienda (ya resuelto: el de ese día o el general).
+    const limites = {};
+    filasCargaActuales_().forEach(function (f) { if (!f.cerrada) limites[f.nombre] = f.limite; });
     mostrarModalListaCarga(info, titulo, fechaTexto, {
       revisar: revisar,
+      limites: limites,
       soloLectura: !puede && !(c && c.origen === 'definitivo') && seccion.estado !== 'enviado',
       onEditar: onEditar,
       onMatriculas: onMatriculas
@@ -868,6 +1034,16 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
   // Matrícula/remolque sin ajustar la carga (o con el definitivo ya
   // enviado). Al guardar o cancelar se vuelve a la lista de carga.
   function abrirMatriculas_(camiones, tipo) {
+    // Mientras otra persona ajusta la carga no se tocan las matrículas: al
+    // guardar su ajuste se quedarían las que tenía ella y se perderían
+    // estas. El servidor también lo comprueba al guardar.
+    if (ajusteAjeno_()) {
+      const aj = seccion.ajusteEnCurso;
+      mostrarAvisoAjusteCargaOcupado_(seccion.nombre, aj, nombreLegible_(aj.por || 'Otra persona') + ' está ajustando la carga de ' +
+        parsearNombreAgrupacion(seccion.nombre).titulo + (aj.desde ? ' desde las ' + aj.desde : '') +
+        '. No se pueden poner ni cambiar matrículas hasta que termine.');
+      return;
+    }
     mostrarModalMatriculasDefinitivo({
       titulo: parsearNombreAgrupacion(seccion.nombre).titulo,
       fechaTexto: formatearFechaLarga(fecha),
@@ -889,7 +1065,9 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
           })
           .catch(function (err) {
             cerrarModal();
-            if (err && /permiso/i.test(err.message || '')) mostrarModalSinPermiso();
+            const msg = (err && err.message) || '';
+            if (/permiso/i.test(msg)) mostrarModalSinPermiso();
+            else if (/está ajustando la carga/i.test(msg)) mostrarAvisoAjusteCargaOcupado_(seccion.nombre, {}, msg);
             else mostrarErrorServidor(err);
           });
       }
@@ -899,13 +1077,60 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
   // de un envío (entonces alTerminar sigue con el envío tras guardar).
   // desdeLapiz: se ha entrado con el lápiz de la vista de solo lectura;
   // al guardar o cancelar se vuelve a esa vista.
+  // Antes de abrir la ventana de ajustar: se "coge" la agrupación en el
+  // servidor (mientras esté abierta nadie más puede meter palets) y se
+  // traen los números actuales del servidor para que la carga salga con
+  // todo lo contado. Si otra persona ya la está ajustando, se avisa.
   function abrirAjustarCarga_(tipoEnvio, alTerminar, desdeLapiz) {
+    mostrarModalCargando('Preparando la carga…');
+    llamarApi_('empezarAjusteCarga', [dia, seccion.nombre, fecha])
+      .then(function (res) {
+        if (res && res.ocupado) { mostrarAvisoAjusteCargaOcupado_(seccion.nombre, res); return; }
+        vigilarAjusteCarga_(dia, seccion.nombre, fecha);
+        // Lo que tenga sin guardar quien ajusta se guarda primero.
+        autoguardarSeccion(function (ok) {
+          if (!ok) { pararAjusteCarga_(); return; }
+          llamarApi_('getConteoDia', [fecha])
+            .then(function (data) {
+              const sec = data && data.secciones && data.secciones.find(function (x) { return x.nombre === seccion.nombre; });
+              if (sec) actualizarCasillasDesdeServidor_(sec);
+            })
+            .catch(function () { /* si falla, se ajusta con lo que hay en pantalla */ })
+            .then(function () { abrirAjustarCargaDirecto_(tipoEnvio, alTerminar, desdeLapiz); });
+        });
+      })
+      .catch(function (err) {
+        cerrarModal();
+        if (err && /permiso/i.test(err.message || '')) mostrarModalSinPermiso();
+        else mostrarErrorServidor(err);
+      });
+  }
+  // Pone en la tabla los números que tiene ahora el servidor (lo que hayan
+  // metido otros mientras esta pantalla no se refrescaba).
+  function actualizarCasillasDesdeServidor_(sec) {
+    (sec.tiendas || []).forEach(function (t) {
+      const tr = tableWrap.querySelector('tr[data-row="' + t.row + '"]');
+      if (!tr) return;
+      ['c60', 'pta', 'cart', 'viernes', 'casillaDomingo'].concat(CAMPOS_SOBRESTOCK_.map(function (x) { return x.campo; })).forEach(function (campo) {
+        const input = tr.querySelector('input[data-campo="' + campo + '"]');
+        if (!input || input.getAttribute('data-forzado') === '1') return;
+        const v = t[campo] === null || t[campo] === undefined ? '' : String(t[campo]);
+        if (v === 'NO' || input.value === 'NO') return;
+        input.setAttribute('data-original', v); // es lo que hay en el servidor
+        if (input.value === v) return;
+        input.value = v;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    });
+  }
+  function abrirAjustarCargaDirecto_(tipoEnvio, alTerminar, desdeLapiz) {
     const ajustes = ajustesGuardados_();
     const revisar = tiendasARevisar_();
     const filas = filasCargaActuales_().map(function (f) {
       if (f.cerrada) return f;
       return Object.assign({}, f, {
         cargar: Object.prototype.hasOwnProperty.call(ajustes, f.nombre) ? ajustes[f.nombre] : f.contados,
+        quitarSobrestock: Object.prototype.hasOwnProperty.call(ajustes, f.nombre) ? quitarSobrestockCarga_(f.nombre) : 0,
         cambio: revisar[f.nombre] || null
       });
     });
@@ -918,7 +1143,10 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
       tipoEnvio: tipoEnvio,
       desdeLapiz: !!desdeLapiz,
       onCancelar: desdeLapiz ? abrirCarga_ : null,
-      onGuardar: function (cargas, camiones) {
+      onGuardar: function (cargas, camiones, quitarSobrestock) {
+        // Palets de sobrestock que se quitan de cada tienda: viajan en la
+        // misma llamada (guardar_carga_ajustada_v2 los apunta en la lista).
+        if (quitarSobrestock && Object.keys(quitarSobrestock).length) cargas = Object.assign({}, cargas, { __quitarSobrestock: quitarSobrestock });
         guardarCarga_(cargas, camiones, function (ok) {
           if (!ok) return;
           if (alTerminar) { alTerminar(); return; }
@@ -934,6 +1162,22 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
   // tiendas de cada uno; [] = sin camiones).
   function guardarCarga_(cargas, camiones, done) {
     mostrarModalCargando('Guardando la carga del camión…');
+    // Las naves (60 / PTA / CART.) que todavía no están verificadas quedan
+    // verificadas por quien ajusta la carga: como al verificar a mano, sus
+    // casillas vacías se ponen a 0 (se guardan con el conteo, justo antes
+    // de la carga). Las ya verificadas no se tocan: ni sus números ni
+    // quién las verificó.
+    const navesSinVerificar = NAVES_CONTEO.filter(function (n) { return !(seccion.verificaciones || {})[n.campo]; });
+    try {
+      navesSinVerificar.forEach(function (n) {
+        vaciasDeCampo_(n.campo).inputs.forEach(function (input) {
+          input.value = '0';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      });
+    } catch (err) {
+      console.error(err);
+    }
     autoguardarSeccion(function (ok) {
       if (!ok) { cerrarModal(); done(false); return; }
       llamarApi_('guardarCargaAjustada', [dia, seccion.nombre, fecha, cargas, camiones || []])
@@ -943,20 +1187,25 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
           seccion.matriculas = null;
           // Carga recién guardada: se vuelve a ver la carga ajustada (si la hay).
           delete VISTA_CONTEO_REAL_[fecha + '|' + seccion.nombre];
-          // Al ajustar la carga, el servidor deja la agrupación verificada
-          // (60/PTA/CART.) por quien la ajusta y cierra los avisos de
-          // "cambiado tras verificar". Se refleja ya en pantalla sin esperar
-          // al autorefresco.
+          // Al ajustar la carga, el servidor deja verificadas por quien la
+          // ajusta las naves que faltaban (las que ya lo estaban conservan
+          // a quien las verificó) y cierra los avisos de "cambiado tras
+          // verificar". Se refleja ya en pantalla sin esperar al
+          // autorefresco.
           const ahoraVerif = new Date();
           const horaVerif = pad2(ahoraVerif.getHours()) + ':' + pad2(ahoraVerif.getMinutes());
           seccion.verificaciones = seccion.verificaciones || {};
           NAVES_CONTEO.forEach(function (n) {
+            if (seccion.verificaciones[n.campo]) return;
             seccion.verificaciones[n.campo] = { usuario: SESSION_USUARIO || '', nombre: SESSION_NOMBRE || SESSION_USUARIO || '', hora: horaVerif };
           });
           seccion.cambiosVerif = {};
           panel._firma = '';
           pintarVerificaciones_();
           actualizarEstadoCarga_();
+          // «Facturar» depende de que haya carga ajustada: se refresca ya,
+          // sin tener que recargar el cuadrante.
+          refrescarFacturacion_();
           done(true);
         })
         .catch(function (err) {
@@ -1031,18 +1280,32 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
     const headerHtml = esPrimeraDeGrupo ? filaGrupoHeaderHtml(t, nombresPorGrupo[t.notaGrupoId], seccion.tienePeso, seccion.tieneCExpress, seccion.tieneSobrestock, seccion.tieneViernes, seccion.tieneCasillaDomingo) : '';
     return headerHtml + filaHtml(t, esPrimeraDeGrupo, esUltimaDeGrupo, seccion.tienePeso, seccion.tieneCExpress, seccion.tieneSobrestock, seccion.tieneViernes, seccion.tieneCasillaDomingo);
   }).join('');
+  // Con SOBRESTOCK, la cabecera va en dos líneas: "SOBRESTOCK" encima de
+  // sus tres casillas (60 / PTA / CART.) y el resto de columnas ocupan las
+  // dos líneas (rowspan).
+  const rs = seccion.tieneSobrestock ? ' rowspan="2"' : '';
+  const thRs = function (html) { return rs ? html.replace(/^<th/, '<th' + rs) : html; };
   tableWrap.innerHTML =
     '<table class="conteo"><thead><tr>' +
-    '<th class="th-nombre">Tienda</th><th>Límite</th>' +
-    (seccion.tieneViernes ? '<th class="th-viernes">VIERNES</th>' : '') +
-    (seccion.tieneCasillaDomingo ? '<th class="th-domingo">DOMINGO</th>' : '') +
-    NAVES_CONTEO.map(function (n) { return thCampoNave_(n.campo, n.etiqueta); }).join('') +
-    '<th class="th-total">TOTAL</th><th>PDTE</th>' +
-    (seccion.tienePeso ? '<th>PESO</th>' : '') +
-    (seccion.tieneCExpress ? '<th>C.EXPRESS</th>' : '') +
-    (seccion.tieneSobrestock ? '<th>SOBRESTOCK</th>' : '') +
-    '<th></th>' +
-    '</tr></thead><tbody>' + filasHtml + '</tbody></table>';
+    '<th class="th-nombre"' + rs + '>Tienda</th><th' + rs + '>Límite</th>' +
+    (seccion.tieneViernes ? '<th class="th-viernes"' + rs + '>VIERNES</th>' : '') +
+    (seccion.tieneCasillaDomingo ? '<th class="th-domingo"' + rs + '>DOMINGO</th>' : '') +
+    NAVES_CONTEO.map(function (n) { return thRs(thCampoNave_(n.campo, n.etiqueta)); }).join('') +
+    (seccion.tienePeso ? '<th' + rs + '>PESO</th>' : '') +
+    (seccion.tieneCExpress ? '<th' + rs + '>C.EXPRESS</th>' : '') +
+    (seccion.tieneSobrestock ? '<th class="th-sobrestock" colspan="3">SOBRESTOCK</th>' : '') +
+    // PDTE y TOTAL, a la derecha del todo (TOTAL el último).
+    '<th' + rs + '>PDTE</th><th class="th-total"' + rs + '>TOTAL</th>' +
+    '<th' + rs + '></th>' +
+    '</tr>' +
+    (seccion.tieneSobrestock
+      ? '<tr>' + CAMPOS_SOBRESTOCK_.map(function (x) {
+          const bloqueada = !puedeEditarCampoConteo_(x.nave);
+          return '<th class="th-sobrestock th-sobrestock-nave' + (bloqueada ? ' th-nave-bloqueada' : '') + '"' +
+            (bloqueada ? ' title="Solo lectura: sobrestock de otra nave"' : '') + '>' + escapeHtml(x.etiqueta) + '</th>';
+        }).join('') + '</tr>'
+      : '') +
+    '</thead><tbody>' + filasHtml + '</tbody></table>';
   if (!editable) {
     // Fecha demasiado antigua (2+ días atrás) o ya enviada: se puede
     // consultar, pero no modificar nada de esta agrupación.
@@ -1060,6 +1323,12 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
         input.disabled = true;
         input.classList.add('celda-bloqueada-nave');
         input.title = 'Solo lectura: columna de la nave ' + n.nave;
+      });
+      const sob = CAMPOS_SOBRESTOCK_.find(function (x) { return x.nave === n.campo; });
+      if (sob) tableWrap.querySelectorAll('tbody input[data-campo="' + sob.campo + '"]').forEach(function (input) {
+        input.disabled = true;
+        input.classList.add('celda-bloqueada-nave');
+        input.title = 'Solo lectura: sobrestock de la nave ' + n.nave;
       });
     });
   }
@@ -1165,7 +1434,7 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
       aviso.textContent = hayCambiosSinGuardar ? 'Guardando el conteo…' : 'Todavía no hay conteo guardado';
     }
     const hayEnviado = !!(seccion.previsionEnviada || seccion.estado === 'enviado');
-    wrap.hidden = botones.length === 0 && !hayEnviado;
+    wrap.hidden = botones.length === 0 && !hayEnviado && !menu.querySelector('.btn-header-facturar');
     if (wrap.hidden && MENU_ENVIOS_ABIERTO_ && MENU_ENVIOS_ABIERTO_.menu === menu) cerrarMenuEnvios_();
     pintarEstadoSobre_(menu);
   }
@@ -1282,7 +1551,9 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
     guardandoAhora_ = true;
     if (btnGuardarConteo) btnGuardarConteo.disabled = true;
     llamarApi_('guardarConteo', [dia, filas, fecha, seccion.nombre])
-      .then(function () {
+      .then(function (res) {
+        confirmarOriginalesConteo_(filas);
+        if (res && res.conflictos && res.conflictos.length) avisarConflictosConteo_(res.conflictos);
         marcarGuardando(panel, false);
         guardandoAhora_ = false;
         if (btnGuardarConteo) btnGuardarConteo.disabled = false;
@@ -1298,6 +1569,69 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
         avisarNoGuardado_(err);
         if (onDone) onDone(false);
       });
+  }
+  // Alguien había cambiado la misma casilla mientras esta pantalla estaba
+  // abierta: se ha guardado lo de aquí, pero se enseña lo que había para
+  // poder dejar lo suyo si era lo bueno. Si hay otra ventana abierta
+  // (carga, envío…), se espera a que se cierre.
+  function avisarConflictosConteo_(conflictos) {
+    const ov = document.getElementById('modal-overlay');
+    if (ov && getComputedStyle(ov).display !== 'none') {
+      setTimeout(function () { avisarConflictosConteo_(conflictos); }, 1000);
+      return;
+    }
+    const box = document.getElementById('modal-box');
+    box.classList.remove('ancho', 'peligro', 'usuario-form', 'gestor-obs');
+    box.classList.add('medio');
+    document.getElementById('modal-title').style.display = '';
+    document.getElementById('modal-title').textContent = 'Alguien había cambiado lo mismo que tú';
+    document.getElementById('modal-text').style.display = 'block';
+    document.getElementById('modal-text').textContent = 'Mientras tenías la pantalla abierta, otra persona cambió estas casillas en ' +
+      parsearNombreAgrupacion(seccion.nombre).titulo + '. Se ha guardado lo tuyo. Revisa cuál es el número bueno.';
+    document.getElementById('modal-textarea').style.display = 'none';
+    const custom = document.getElementById('modal-custom');
+    custom.style.display = 'block';
+    custom.innerHTML = '<table class="conflictos-conteo"><thead><tr>' +
+        '<th>Tienda</th><th>Casilla</th><th>Había puesto</th><th>Tú has puesto</th><th></th></tr></thead><tbody>' +
+      conflictos.map(function (c, i) {
+        const etiqueta = (naveDeCampo_(c.campo) || {}).etiqueta || c.campo;
+        const habia = c.habia === '' ? 'vacío' : c.habia;
+        return '<tr>' +
+          '<td class="cc-tienda">' + escapeHtml(c.tienda || '') + '</td>' +
+          '<td>' + escapeHtml(etiqueta) + '</td>' +
+          '<td><b class="cc-num">' + escapeHtml(habia) + '</b><div class="cc-quien">' +
+            escapeHtml([c.por ? nombreLegible_(c.por) : '', c.hora || ''].filter(Boolean).join(' · ')) + '</div></td>' +
+          '<td><b class="cc-num cc-tuyo">' + escapeHtml(c.puesto === '' ? 'vacío' : c.puesto) + '</b><div class="cc-quien">guardado ahora</div></td>' +
+          '<td class="cc-accion"><button type="button" class="cc-dejar" data-i="' + i + '">Dejar ' + (c.habia === '' ? 'vacío' : 'el ' + escapeHtml(c.habia)) + '</button></td>' +
+        '</tr>';
+      }).join('') + '</tbody></table>';
+    document.getElementById('modal-actions').innerHTML = '<button class="modal-confirm" id="modal-confirm-btn">Lo mío está bien</button>';
+    ov.style.display = 'flex';
+    document.getElementById('modal-confirm-btn').onclick = cerrarModal;
+    custom.querySelectorAll('.cc-dejar').forEach(function (btn) {
+      btn.onclick = function () {
+        const c = conflictos[Number(btn.getAttribute('data-i'))];
+        const fila = { row: c.row, c60: '', pta: '', cart: '', cambiados: [c.campo] };
+        fila[c.campo] = c.habia;
+        btn.disabled = true;
+        btn.textContent = 'Guardando…';
+        llamarApi_('guardarConteo', [dia, [fila], fecha, seccion.nombre])
+          .then(function () {
+            const input = tableWrap.querySelector('tr[data-row="' + c.row + '"] input[data-campo="' + c.campo + '"]');
+            if (input) {
+              input.setAttribute('data-original', c.habia);
+              input.value = c.habia;
+              input.dispatchEvent(new Event('input', { bubbles: true })); // recalcula totales
+            }
+            btn.textContent = 'Hecho ✓';
+          })
+          .catch(function (err) {
+            btn.disabled = false;
+            btn.textContent = 'Dejar ' + (c.habia === '' ? 'vacío' : 'el ' + c.habia);
+            mostrarErrorServidor(err);
+          });
+      };
+    });
   }
   if (btnGuardarConteo) {
     btnGuardarConteo.onclick = function (e) {
@@ -1330,6 +1664,7 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
   }, true);
 
   actualizarBotonesEnvio_(); // estado inicial: envío apagado hasta el primer "Guardar conteo" de esta sesión
+  marcarOriginalesConteo_(tableWrap); // lo que hay ahora es lo guardado en el servidor
   actualizarEstadoCarga_(); // estado inicial del camioncito (ya con la tabla pintada)
 
   /** Recalcula EN VIVO (sin esperar a guardar ni a recargar) si esta
@@ -1452,25 +1787,26 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
         const ver = v[n.campo];
         const cam = !ver && seccion.cambiosVerif[n.campo];
         if (ver) return '<span class="verif-pastilla ok" title="' + escapeAttr(n.nave + ' verificado por ' + (ver.nombre || ver.usuario || '') + ' a las ' + (ver.hora || '')) + '">' + SVG_CHECK_VERIF_ + escapeHtml(n.etiqueta) + '</span>';
-        if (cam) return '<span class="verif-pastilla modificada" title="' + escapeAttr(textoCambiosVerif_(n, cam)) + '">' + SVG_AVISO_VERIF_ + escapeHtml(n.etiqueta) + '</span>';
+        if (cam) return '<button type="button" class="verif-pastilla modificada" data-campo="' + escapeAttr(n.campo) + '" title="' + escapeAttr(n.etiqueta + ': cambiado después de verificar. Pulsa para ver los cambios') + '">' + SVG_AVISO_VERIF_ + escapeHtml(n.etiqueta) + '<span class="ojo-cambios" aria-hidden="true">' + SVG_OJO_ + '</span></button>';
         return '<span class="verif-pastilla" title="' + escapeAttr(n.nave + ': sin verificar') + '">' + escapeHtml(n.etiqueta) + '</span>';
       }).join('');
     }
-    // Recuadro con el detalle de lo cambiado después de verificar.
-    let caja = panel.querySelector('.verif-cambios-caja');
-    const camposCambiados = NAVES_CONTEO.filter(function (n) { return !v[n.campo] && seccion.cambiosVerif[n.campo]; });
-    if (camposCambiados.length) {
-      if (!caja) {
-        caja = document.createElement('div');
-        caja.className = 'verif-cambios-caja';
-        header.insertAdjacentElement('afterend', caja);
-      }
-      caja.innerHTML = camposCambiados.map(function (n) {
-        return '<div class="verif-cambios-linea">' + SVG_AVISO_VERIF_ + '<span>' + escapeHtml(textoCambiosVerif_(n, seccion.cambiosVerif[n.campo])) + '</span></div>';
-      }).join('');
-    } else if (caja) {
-      caja.remove();
+    // Pastilla naranja (cambiado después de verificar): al pulsarla se abre
+    // una ventana con el detalle de lo cambiado. Ya no sale el recuadro
+    // amarillo debajo de la cabecera (si quedara uno de antes, se quita).
+    if (pastillas) {
+      pastillas.querySelectorAll('.verif-pastilla.modificada').forEach(function (btn) {
+        btn.onclick = function (e) {
+          e.stopPropagation();
+          const campo = btn.getAttribute('data-campo');
+          const cam = seccion.cambiosVerif[campo];
+          if (!cam) return;
+          mostrarModalCambiosVerif_(naveDeCampo_(campo), cam, parsearNombreAgrupacion(seccion.nombre).titulo, formatearFechaLarga(fecha));
+        };
+      });
     }
+    const caja = panel.querySelector('.verif-cambios-caja');
+    if (caja) caja.remove();
     tableWrap.querySelectorAll('thead th[data-campo]').forEach(function (th) {
       th.classList.toggle('th-verificada', !!v[th.getAttribute('data-campo')]);
     });
@@ -1666,6 +2002,91 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
     };
   }
 
+  // Facturar: email aparte a contabilidad con los palets de la carga
+  // ajustada por tienda, repartidos (si se quiere) en varias fechas.
+  // El botón se pinta con los datos que llegaron al abrir el cuadrante; al
+  // ajustar o desbloquear la carga se vuelven a pedir al servidor
+  // (get_facturacion_dia) y se repinta aquí, sin recargar.
+  function pintarBotonFacturar_() {
+    const btn = header.querySelector('button.btn-header-facturar');
+    if (!btn) return;
+    const f = seccion.facturacion || {};
+    btn.classList.toggle('sin-ajustar', !f.ajustada);
+    btn.title = f.ajustada ? 'Enviar la facturación a contabilidad (palets por tienda, se puede repartir en fechas)' : 'Para facturar, primero hay que ajustar la carga';
+    const txt = btn.querySelector('.txt');
+    if (!txt) return;
+    let small = txt.querySelector('small');
+    if (f.ajustada) { if (small) small.remove(); }
+    else if (!small) { small = document.createElement('small'); small.textContent = 'Primero ajusta la carga'; txt.appendChild(small); }
+  }
+  function refrescarFacturacion_(done) {
+    if (!seccion.facturacion) { if (done) done(false); return; }
+    llamarApi_('getFacturacionDia', [fecha])
+      .then(function (res) {
+        if (res && Object.prototype.hasOwnProperty.call(res, seccion.nombre)) seccion.facturacion = res[seccion.nombre] || null;
+        pintarBotonFacturar_();
+        if (done) done(true);
+      })
+      .catch(function (err) {
+        console.error(err);
+        if (done) done(false);
+      });
+  }
+
+  const btnHeaderFacturar = header.querySelector('button.btn-header-facturar');
+  if (btnHeaderFacturar) {
+    btnHeaderFacturar.onclick = function (e) {
+      e.stopPropagation();
+      if (!tienePermiso('enviar_facturacion')) { mostrarModalSinPermiso(); return; }
+      // Antes de decidir, se piden los datos al servidor: así vale lo que
+      // haya ahora (carga recién ajustada aquí o en otro ordenador) y los
+      // palets de la carga son los de verdad.
+      mostrarModalCargando('Cargando…');
+      refrescarFacturacion_(function () {
+        cerrarModal();
+        abrirFacturar_();
+      });
+    };
+  }
+  function abrirFacturar_() {
+    const f = seccion.facturacion || {};
+    if (f.enviada) {
+      mostrarModalSinPermiso('La facturación de esta agrupación ya se ha enviado a contabilidad.');
+      document.getElementById('modal-title').textContent = 'Facturación ya enviada';
+      refrescarConteoDiaTrasEnvio_();
+      return;
+    }
+    if (!f.ajustada) {
+      mostrarModalSinPermiso('Para enviar la facturación primero hay que ajustar la carga (camioncito de la cabecera).');
+      document.getElementById('modal-title').textContent = 'Falta ajustar la carga';
+      return;
+    }
+    if (!f.emails || !f.emails.length) {
+      mostrarModalSinPermiso('Esta agrupación no tiene ningún email de facturación. Añádelo en Diseño › Configuración agencias (campo «Emails Facturación»).');
+      document.getElementById('modal-title').textContent = 'Falta el email de facturación';
+      return;
+    }
+    mostrarModalFacturacion({
+      nombre: parsearNombreAgrupacion(seccion.nombre).titulo,
+      fechaTexto: formatearFechaLarga(fecha),
+      fecha: fecha,
+      emails: f.emails,
+      lista: (f.lista || []).filter(function (t) { return !t.cerrada; })
+    }, function (fechas, lineas, callback) {
+      llamarApi_('enviarFacturacion', [dia, seccion.nombre, fecha, fechas, lineas])
+        .then(function () { callback(true, 'Facturación enviada a contabilidad'); refrescarConteoDiaTrasEnvio_(); })
+        .catch(function (err) { callback(false, (err && err.message) || String(err)); });
+    });
+  }
+  const btnVerFacturacion = header.querySelector('.btn-ver-facturacion');
+  if (btnVerFacturacion) {
+    btnVerFacturacion.onclick = function (e) {
+      e.stopPropagation();
+      const f = seccion.facturacion || {};
+      if (f.enviada) mostrarModalVerFacturacion(parsearNombreAgrupacion(seccion.nombre).titulo, f.enviada);
+    };
+  }
+
   const btnHeaderDefinitivo = header.querySelector('.btn-header-definitivo');
   if (btnHeaderDefinitivo) {
     btnHeaderDefinitivo.onclick = function (e) {
@@ -1813,11 +2234,22 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
   }
   bindBotonDeshacerEnvio_(header.querySelector('.btn-deshacer-envio'));
 
+  // PDF y Excel descargan lo que se está viendo, igual que el PDF Control
+  // responsables: con la pestaña "Carga ajustada" abierta sale la carga
+  // con sus números ajustados (y el documento lo dice bien claro); con
+  // "Ver conteo real sin ajustar", lo contado. Devuelve null si toca el
+  // conteo real, o { cargar, contados } si toca la carga ajustada.
+  function ajusteParaDescarga_() {
+    const conAjuste = !vistaAjustadaWrap.hidden && !!vistaAjustadaWrap.querySelector('table.conteo');
+    return conAjuste ? { cargar: totalCargaAjustada_(), contados: totalContadoAhora_() } : null;
+  }
+
   const btnPdf = header.querySelector('.btn-pdf-seccion');
   if (btnPdf) {
     btnPdf.onclick = function (e) {
       e.stopPropagation();
-      generarPdfSeccion(seccion, dia, fecha, tableWrap);
+      const aj = ajusteParaDescarga_();
+      generarPdfSeccion(seccion, dia, fecha, aj ? vistaAjustadaWrap : tableWrap, aj);
     };
   }
 
@@ -1825,7 +2257,8 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
   if (btnExcel) {
     btnExcel.onclick = function (e) {
       e.stopPropagation();
-      generarExcelSeccion(seccion, dia, fecha, tableWrap, btnExcel);
+      const aj = ajusteParaDescarga_();
+      generarExcelSeccion(seccion, dia, fecha, aj ? vistaAjustadaWrap : tableWrap, btnExcel, aj);
     };
   }
 
@@ -1956,6 +2389,10 @@ function crearSeccionPanel(seccion, dia, fecha, esHoy) {
             return;
           }
           aplicarResultadoEnvio_(tipo, res);
+          // Y se vuelve a pedir el día al servidor (acceso rápido,
+          // contadores de la franja…), descartando cualquier sondeo que
+          // se hubiera pedido antes del envío.
+          refrescarConteoDiaTrasEnvio_();
           // El cuadrante (este panel) ya se ha actualizado en vivo, sin
           // recargar nada; solo se refresca el calendario mensual (ligero,
           // sin loader de página) para que la celda del día refleje el
@@ -2107,6 +2544,9 @@ if (callback) callback(true, mensaje);
     // ventana realmente tiene el foco en este instante; los cambios sin
     // guardar o un guardado en curso sí protegen siempre, foco o no.
     if (MENU_ENVIOS_ABIERTO_ && (MENU_ENVIOS_ABIERTO_.menu === menuEnvios || MENU_ENVIOS_ABIERTO_.menu === menuDescargas)) return true;
+    // Se está ajustando la carga de esta agrupación desde aquí: no rehacer
+    // el panel mientras la ventana está abierta.
+    if (AJUSTE_CARGA_ACTIVO_ && AJUSTE_CARGA_ACTIVO_.nombre === seccion.nombre && AJUSTE_CARGA_ACTIVO_.fecha === fecha) return true;
     return hayCambiosSinGuardar || guardandoAhora_ || (document.hasFocus() && panel.contains(document.activeElement));
   };
 
@@ -2131,6 +2571,46 @@ function textoCambiosVerif_(nave, cam) {
   return nave.etiqueta + ' estaba verificado' + (cam.verificadoPor ? ' por ' + cam.verificadoPor : '') + (cam.verificadoHora ? ' (' + cam.verificadoHora + ')' : '') +
     '. Después lo cambió ' + (cam.modificadoPor || 'alguien') + (cam.hora ? ' (' + cam.hora + ')' : '') +
     (lista.length ? ': ' + lista.join(' · ') : '') + '. Hay que volver a verificar.';
+}
+
+/** Ventana con lo cambiado en una columna después de verificarla (se abre
+ *  al pulsar la pastilla naranja 60 / PTA / CART. de la cabecera): quién
+ *  verificó y quién cambió, con su hora, y una tabla Tienda / Antes / Ahora. */
+function mostrarModalCambiosVerif_(nave, cam, agrupacion, fechaTexto) {
+  prepararModalCustom_('medio');
+  const custom = document.getElementById('modal-custom');
+  const unir = function (a, b) { return [a ? nombreLegible_(a) : '', b].filter(Boolean).join(' · '); };
+  const ficha = [['Verificó', unir(cam.verificadoPor, cam.verificadoHora)], ['Cambió', unir(cam.modificadoPor || 'alguien', cam.hora)]]
+    .filter(function (f) { return f[1]; });
+  const cambios = cam.cambios || [];
+  custom.innerHTML =
+    '<div class="candado-modal">' +
+      '<div class="candado-modal-cab">' +
+        '<span class="candado-modal-icono aviso">' + SVG_AVISO_VERIF_ + '</span>' +
+        '<span><span class="candado-modal-titulo">' + escapeHtml(nave.etiqueta) + ' cambiado después de verificar</span>' +
+        '<span class="candado-modal-sub">' + escapeHtml(agrupacion) + (fechaTexto ? ' · ' + escapeHtml(fechaTexto) : '') + '</span></span>' +
+      '</div>' +
+      (ficha.length
+        ? '<div class="candado-modal-ficha">' + ficha.map(function (f) {
+            return '<div class="candado-modal-fila"><span class="candado-modal-etq">' + escapeHtml(f[0]) + '</span><span class="candado-modal-val">' + escapeHtml(f[1]) + '</span></div>';
+          }).join('') + '</div>'
+        : '') +
+      (cambios.length
+        ? '<div class="cambios-verif-scroll"><table class="cambios-verif-tabla">' +
+            '<thead><tr><th>Tienda</th><th class="n">Antes</th><th></th><th class="n">Ahora</th></tr></thead><tbody>' +
+            cambios.map(function (c) {
+              return '<tr><td>' + escapeHtml(quitarCodigoTienda(quitarMarcadorNombre(c.tienda || ''))) + '</td>' +
+                '<td class="n antes">' + escapeHtml(numCambioVerif_(c.antes)) + '</td><td class="flecha">&#8594;</td>' +
+                '<td class="n ahora">' + escapeHtml(numCambioVerif_(c.despues)) + '</td></tr>';
+            }).join('') +
+          '</tbody></table></div>'
+        : '<div class="candado-modal-nota">El detalle de las tiendas cambiadas saldrá en cuanto se guarde el conteo.</div>') +
+      '<div class="candado-modal-nota">Hay que volver a verificar la columna ' + escapeHtml(nave.etiqueta) + '.</div>' +
+    '</div>';
+  const actions = document.getElementById('modal-actions');
+  actions.innerHTML = '<button class="modal-confirm" id="modal-confirm-btn">Entendido</button>';
+  document.getElementById('modal-overlay').style.display = 'flex';
+  document.getElementById('modal-confirm-btn').onclick = cerrarModal;
 }
 
 const SVG_CANDADO_NAVE_ = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';

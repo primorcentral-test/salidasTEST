@@ -10,11 +10,26 @@
  *  del topbar puede variar (p.ej. si el texto envuelve a dos líneas en
  *  pantallas estrechas). */
 function ajustarAlturaTopbar_() {
-  const topbar = document.querySelector('header.topbar');
+  // Lo que va pegado arriba es la cabecera entera: la barra de menús y,
+  // en Conteos Diarios, la franja del día debajo (#cabecera-fija).
+  const topbar = document.getElementById('cabecera-fija') || document.querySelector('header.topbar');
   if (!topbar) return;
-  document.documentElement.style.setProperty('--topbar-h', topbar.offsetHeight + 'px');
+  // Si algún día la barra deja de ir pegada arriba (position distinta de
+  // sticky), lo demás no tiene que dejarle hueco.
+  const fija = getComputedStyle(topbar).position === 'sticky';
+  document.documentElement.style.setProperty('--topbar-h', (fija ? topbar.offsetHeight : 0) + 'px');
+  // Alto real de la cabecera (vaya o no pegada): lo usan los paneles que se
+  // abren justo debajo de ella en el móvil (p. ej. «Cambios después de
+  // verificar», bloque "MÓVIL" de styles.css).
+  document.documentElement.style.setProperty('--cabecera-alto', topbar.getBoundingClientRect().bottom + 'px');
 }
 window.addEventListener('resize', ajustarAlturaTopbar_);
+// La cabecera cambia de alto según la pantalla (la franja del día solo
+// sale en Conteos Diarios): se vuelve a medir cada vez que cambia.
+if (window.ResizeObserver) {
+  const cabecera = document.getElementById('cabecera-fija') || document.querySelector('header.topbar');
+  if (cabecera) new ResizeObserver(ajustarAlturaTopbar_).observe(cabecera);
+}
 
 /** Guarda la sesión que devuelve el servidor (login o cambio obligatorio
  *  de contraseña) y muestra la app. */
@@ -139,8 +154,12 @@ function intentarLogin() {
   loginSupabase_(usuario, pass)
     .then(function (resultado) {
       btn.disabled = false; spinner.style.display = 'none'; btnText.textContent = 'Entrar';
-      if (!resultado) {
-        document.getElementById('login-error').style.display = 'block';
+      const errorLogin = document.getElementById('login-error');
+      if (!resultado || resultado.fuera_de_red) {
+        // Usuario externo (Usuarios): si no lo es, solo entra desde la IP
+        // del centro de trabajo. Lo comprueba la RPC login.
+        errorLogin.textContent = resultado ? resultado.mensaje : 'Usuario o contraseña incorrectos';
+        errorLogin.style.display = 'block';
         return;
       }
       // Administrador que todavía no ha cambiado su contraseña: el servidor
@@ -163,6 +182,14 @@ document.getElementById('login-usuario').addEventListener('keydown', function (e
 document.getElementById('login-pass').addEventListener('keydown', function (e) {
   if (e.key === 'Enter') intentarLogin();
 });
+// Que pulsar el ojo no le quite el foco a la contraseña: si no, en el móvil
+// se cierra el teclado cada vez que se quiere ver lo escrito.
+let passEnfocadaAlPulsarOjo_ = false;
+document.getElementById('toggle-pass').addEventListener('pointerdown', function (e) {
+  passEnfocadaAlPulsarOjo_ = document.activeElement === document.getElementById('login-pass');
+  e.preventDefault();
+});
+document.getElementById('toggle-pass').addEventListener('mousedown', function (e) { e.preventDefault(); });
 document.getElementById('toggle-pass').addEventListener('click', function () {
   const input = document.getElementById('login-pass');
   // Si va con puntos por CSS, se muestra/oculta quitando la clase; si el
@@ -172,6 +199,15 @@ document.getElementById('toggle-pass').addEventListener('click', function () {
   } else {
     input.classList.toggle('mostrar');
   }
+  // El iPhone le quita el foco igualmente al tocar el ojo: si se estaba
+  // escribiendo, se devuelve a la contraseña (con el cursor al final) para
+  // que el teclado siga abierto.
+  if (passEnfocadaAlPulsarOjo_ && document.activeElement !== input) {
+    input.focus();
+    const largo = input.value.length;
+    try { input.setSelectionRange(largo, largo); } catch (e) {}
+  }
+  passEnfocadaAlPulsarOjo_ = false;
 });
 
 /* Campos del login sin autorrelleno ni aviso de "contraseña no segura".
@@ -205,3 +241,114 @@ document.getElementById('toggle-pass').addEventListener('click', function () {
 })();
 document.getElementById('btn-mi-usuario').addEventListener('click', abrirModalMiUsuario_);
 document.getElementById('btn-imprimir-dia').addEventListener('click', function () { imprimirConteoDia_(); });
+
+/* ---------------- MÓVIL: que se comporte como una app ---------------- */
+
+/* Contraseña del login: sale el teclado de números (la mayoría de las
+   claves son números) y el botón ABC / 123 cambia al teclado con letras y
+   vuelve. Se recuerda en ese móvil lo último que se eligió. Para que el
+   teclado cambie en el momento, se quita y se vuelve a poner el foco. */
+(function () {
+  const campo = document.getElementById('login-pass');
+  const boton = document.getElementById('teclado-pass');
+  if (!campo || !boton) return;
+  const CLAVE = 'salidas-teclado-pass';
+  function poner(modo) {
+    const letras = modo === 'letras';
+    campo.setAttribute('inputmode', letras ? 'text' : 'numeric');
+    boton.textContent = letras ? '123' : 'ABC';
+    boton.setAttribute('aria-label', letras ? 'Usar el teclado de números' : 'Usar el teclado con letras');
+  }
+  let guardado = null;
+  try { guardado = localStorage.getItem(CLAVE); } catch (e) {}
+  poner(guardado === 'letras' ? 'letras' : 'numeros');
+  // Que pulsar el botón no le quite el foco al campo (si no, se cierra el teclado).
+  boton.addEventListener('pointerdown', function (e) { e.preventDefault(); });
+  boton.addEventListener('click', function () {
+    const modo = campo.getAttribute('inputmode') === 'text' ? 'numeros' : 'letras';
+    poner(modo);
+    try { localStorage.setItem(CLAVE, modo); } catch (e) {}
+    campo.removeAttribute('readonly');
+    // El iPhone no cambia el teclado si se quita y se pone el foco al mismo
+    // campo, pero sí al pasar de una casilla a otra. Por eso: dentro del
+    // toque, el foco pasa a una casilla invisible (así el teclado sigue
+    // abierto) y, un momento después, vuelve a la contraseña, que se abre
+    // ya con el teclado nuevo. Si se hace todo de golpe, el iPhone lo ignora.
+    const puente = document.createElement('input');
+    puente.type = 'text';
+    puente.setAttribute('aria-hidden', 'true');
+    puente.tabIndex = -1;
+    puente.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;border:0;padding:0;margin:0;';
+    document.body.appendChild(puente);
+    puente.focus();
+    setTimeout(function () {
+      campo.focus();
+      const largo = campo.value.length;
+      try { campo.setSelectionRange(largo, largo); } catch (e) {}
+      puente.remove();
+    }, 120);
+  });
+})();
+
+/* Login con el teclado abierto (sobre todo iPhone): el teclado tapaba la
+   mitad de abajo y la pantalla bailaba. Mientras está abierto, la pantalla
+   del login se ajusta justo al hueco que queda visible encima del teclado
+   (se esconde la marca de arriba para que quepa la tarjeta entera) y, al
+   cerrarlo, vuelve a su sitio. Solo en pantallas estrechas. */
+(function () {
+  const vv = window.visualViewport;
+  const pantalla = document.getElementById('login-screen');
+  if (!vv || !pantalla) return;
+  function ajustar() {
+    const teclado = window.innerWidth <= 700 && (window.innerHeight - vv.height) > 120;
+    pantalla.classList.toggle('teclado-abierto', teclado);
+    if (teclado) {
+      pantalla.style.top = vv.offsetTop + 'px';
+      pantalla.style.bottom = 'auto';
+      pantalla.style.height = vv.height + 'px';
+    } else {
+      pantalla.style.top = '';
+      pantalla.style.bottom = '';
+      pantalla.style.height = '';
+    }
+  }
+  vv.addEventListener('resize', ajustar);
+  vv.addEventListener('scroll', ajustar);
+})();
+
+/* Móvil: la página entera nunca se desplaza (solo el contenido de debajo de
+   la cabecera, main). Aun así, el iPhone la sube al abrir el teclado para
+   enseñar la casilla y a veces no la devuelve al cerrarlo, y algunas órdenes
+   de "ir a" también la movían: la cabecera se quedaba fuera de la pantalla
+   (solo se veía el menú, borroso bajo la hora) y no había forma de bajarla.
+   Si pasa sin estar escribiendo, se devuelve a su sitio. En el PC no hace
+   nada (allí la página sí se desplaza normal). */
+(function () {
+  const esMovil = window.matchMedia('(max-width: 700px)');
+  function escribiendo() {
+    const a = document.activeElement;
+    return !!(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable));
+  }
+  function recolocar() {
+    if (!esMovil.matches || escribiendo()) return;
+    const raiz = document.scrollingElement || document.documentElement;
+    if (window.scrollY || raiz.scrollTop || document.body.scrollTop) {
+      window.scrollTo(0, 0);
+      raiz.scrollTop = 0;
+      document.body.scrollTop = 0;
+    }
+  }
+  let t = null;
+  function luego() { clearTimeout(t); t = setTimeout(recolocar, 250); }
+  window.addEventListener('scroll', luego, { passive: true });
+  document.addEventListener('focusout', luego);
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', luego);
+  window.addEventListener('orientationchange', luego);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) luego(); });
+})();
+
+/* Sin zoom con dos dedos en el iPhone (el viewport de index.html ya lo
+   pide, pero el iPhone a veces no le hace caso). El doble toque se quita
+   por CSS (touch-action: manipulation, bloque "MÓVIL" de styles.css). */
+document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+document.addEventListener('gesturechange', function (e) { e.preventDefault(); });

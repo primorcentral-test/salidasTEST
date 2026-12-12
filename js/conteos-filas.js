@@ -25,6 +25,21 @@ const PESO_PALET_KG = { c60: 200, pta: 300, cart: 250 };
  *  igual en todos los sitios en vez del "null" que salía antes cuando
  *  la tienda no tenía límite.
  */
+/** Celda "Límite" de una tienda. Si ese día manda un límite especial
+ *  (configurado por fechas en GIDT, ver t.limiteEspecial = { palets, desde,
+ *  hasta } que manda el servidor; o { sinLimite: true, palets: null, ... }
+ *  si en esas fechas la tienda va SIN LÍMITE: la celda sale "NO"), sale en naranja con una estrellita y al
+ *  pasar el ratón: "Límite especial: X palets / Del dd/mm al dd/mm". La
+ *  estrella va por CSS (::after) para que el texto de la celda siga siendo
+ *  solo el número (lo leen el PDF y el Excel). */
+function celdaLimiteHtml_(t) {
+  const esp = t && t.limiteEspecial;
+  if (!esp) return '<td class="limite">' + textoLimite_(t.limite) + '</td>';
+  const ddmm = function (iso) { const p = String(iso || '').slice(0, 10).split('-'); return p.length === 3 ? p[2] + '/' + p[1] : ''; };
+  const titulo = 'Límite especial: ' + (esp.sinLimite ? 'sin límite' : esp.palets + ' palets') + '\nDel ' + ddmm(esp.desde) + ' al ' + ddmm(esp.hasta);
+  return '<td class="limite lim-especial" title="' + escapeAttr(titulo) + '">' + textoLimite_(t.limite) + '</td>';
+}
+
 function textoLimite_(limite) {
   return (limite == null || limite === '') ? 'NO' : limite;
 }
@@ -57,6 +72,27 @@ function celdaOtraAgrupacionHtml_(campo, otraAgrupacion) {
   return '<input class="celda celda-otra-agencia" data-campo="' + campo + '" type="text" value="" placeholder="—" readonly tabindex="-1" ' +
     'title="Doble salida: esta columna la rellena hoy ' + escapeAttr(nombreOtra) + '">';
 }
+
+/** Doble salida con una casilla especial bloqueada ese día (Bloqueos y
+ *  cambios → Modificar doble salida → «Bloqueado»): vacía, no editable,
+ *  con «NO» de fondo. Lleva data-campo (vacía) como celdaOtraAgrupacionHtml_. */
+function celdaBloqueadaDobleHtml_(campo) {
+  return '<input class="celda celda-otra-agencia celda-bloqueada-doble" data-campo="' + campo + '" type="text" value="" placeholder="NO" readonly tabindex="-1" ' +
+    'title="Doble salida: esta casilla está bloqueada este día">';
+}
+
+/** Casilla que esta agrupación solo tiene hoy porque la trae una doble
+ *  salida: el resto de tiendas de la agrupación no la pueden rellenar. */
+function celdaNoAplicaHtml_(campo) {
+  return '<input class="celda celda-otra-agencia celda-no-aplica" data-campo="' + campo + '" type="text" value="" placeholder="" readonly tabindex="-1" ' +
+    'title="Esta agrupación no tiene esta casilla: hoy solo la usa la tienda de la doble salida">';
+}
+
+/** Clave de la casilla especial en la doble salida (camposExtra) según su data-campo. */
+const CLAVE_EXTRA_DOBLE_ = {
+  peso: 'peso', cexpress: 'cexpress', viernes: 'viernes', casillaDomingo: 'domingo', pdte: 'pdte',
+  sobrestock60: 'sobrestock_60', sobrestockPta: 'sobrestock_pta', sobrestockCart: 'sobrestock_cart'
+};
 
 /** Columnas (60/PTA/CARTAMA) que le tocan a ESTA agrupación en una doble
  *  salida, como texto para el aviso de la fila: "60, CARTAMA". Las que
@@ -97,12 +133,31 @@ function celdaDomingoHtml_(t) {
   return '<td><input class="celda celda-domingo" data-campo="casillaDomingo" type="number" value="' + (t.casillaDomingo == null ? '' : t.casillaDomingo) + '" title="DOMINGO: suma al TOTAL de la tienda, pero no al total de palets de la carga ni al envío a la agencia"></td>';
 }
 
+/** Casillas de SOBRESTOCK, una por nave. "nave" es la columna de palets
+ *  (data-campo) a la que corresponde cada una: el sobrestock de GAITE
+ *  cuenta como palets de GAITE (60), el de PTA como PTA y el de CARTAMA
+ *  como CART. Mismo nombre que espera guardar_conteo en el servidor. */
+const CAMPOS_SOBRESTOCK_ = [
+  { campo: 'sobrestock60', nave: 'c60', etiqueta: '60' },
+  { campo: 'sobrestockPta', nave: 'pta', etiqueta: 'PTA' },
+  { campo: 'sobrestockCart', nave: 'cart', etiqueta: 'CART.' }
+];
+
+/** Valor (número) de la casilla de sobrestock de una nave en una fila. */
+function sobrestockDeNave_(tr, nave) {
+  const s = CAMPOS_SOBRESTOCK_.find(function (x) { return x.nave === nave; });
+  const inp = s ? tr.querySelector('input[data-campo="' + s.campo + '"]') : null;
+  return inp ? (parseFloat(inp.value) || 0) : 0;
+}
+
 function filaHtml(t, esPrimeraDeGrupo, esUltimaDeGrupo, tienePeso, tieneCExpress, tieneSobrestock, tieneViernes, tieneDomingo) {
-  const nombreLimpio = quitarMarcadorNombre(t.nombre);
+  // Tienda repetida en esta misma ruta (conteo especial): sin la marca
+  // " (2ª)" y con el icono de repetida al lado del nombre.
+  const nombreLimpio = quitarMarcadorNombre(quitarMarcaRepetida(t.nombre));
   const badge = badgeTransitoTienda(t.transito);
-  const badgeHtml = badge
+  const badgeHtml = iconoTiendaRepetidaHtml(t.nombre) + (badge
     ? '<span class="badge-plazo ' + badge.clase + '">' + badge.texto + '</span>'
-    : '';
+    : '');
   const notaHtml = (t.nota && !t.notaGrupoId)
     ? '<div class="nota-tienda" data-nota-base="' + escapeAttr(t.nota) + '">' + escapeHtml(t.nota) + '</div>'
     : '';
@@ -115,9 +170,11 @@ function filaHtml(t, esPrimeraDeGrupo, esUltimaDeGrupo, tienePeso, tieneCExpress
   if (t.cerrada) {
     return '<tr class="fila-cerrada' + claseGrupo + '" data-row="' + t.row + '" data-nombre="' + escapeAttr(t.nombre) + '" data-cierre-id="' + escapeAttr(t.cierreId) + '"' + atrGrupo + '>' +
       '<td class="nombre">' + escapeHtml(nombreLimpio) + badgeHtml + notaHtml + '</td>' +
-      '<td class="limite">' + textoLimite_(t.limite) + '</td>' +
-      '<td colspan="' + (5 + (tieneViernes ? 1 : 0) + (tieneDomingo ? 1 : 0) + (tienePeso ? 1 : 0) + (tieneCExpress ? 1 : 0) + (tieneSobrestock ? 1 : 0)) + '"><div class="motivo-cierre">' + escapeHtml(String(t.motivoCierre || 'CONTEO BLOQUEADO').toUpperCase()) + '</div></td>' +
-      '<td><button type="button" class="btn-reabrir" title="Desbloquear el conteo de esta tienda">Desbloquear</button></td>' +
+      celdaLimiteHtml_(t) +
+      '<td colspan="' + (5 + (tieneViernes ? 1 : 0) + (tieneDomingo ? 1 : 0) + (tienePeso ? 1 : 0) + (tieneCExpress ? 1 : 0) + (tieneSobrestock ? 3 : 0)) + '"><div class="motivo-cierre">' + escapeHtml(String(t.motivoCierre || 'CONTEO BLOQUEADO').toUpperCase()) + '</div></td>' +
+      // Sin botón «Desbloquear»: el conteo de una tienda bloqueada solo se
+      // desbloquea desde «Bloqueos y cambios».
+      '<td></td>' +
       '</tr>';
   }
   // Tienda que HOY sale por otra agrupación por un "cambio puntual"
@@ -128,8 +185,8 @@ function filaHtml(t, esPrimeraDeGrupo, esUltimaDeGrupo, tienePeso, tieneCExpress
   if (t.salePorExcepcion) {
     return '<tr class="fila-sale-excepcion' + claseGrupo + '" data-row="' + t.row + '" data-nombre="' + escapeAttr(t.nombre) + '"' + atrGrupo + '>' +
       '<td class="nombre">' + escapeHtml(nombreLimpio) + badgeHtml + notaHtml + '</td>' +
-      '<td class="limite">' + textoLimite_(t.limite) + '</td>' +
-      '<td colspan="' + (5 + (tieneViernes ? 1 : 0) + (tieneDomingo ? 1 : 0) + (tienePeso ? 1 : 0) + (tieneCExpress ? 1 : 0) + (tieneSobrestock ? 1 : 0)) + '"><div class="motivo-cierre motivo-excepcion">POR EXCEPCIÓN SALE POR ' + escapeHtml(t.excepcionAgrupacionDestino || '') + '</div></td>' +
+      celdaLimiteHtml_(t) +
+      '<td colspan="' + (5 + (tieneViernes ? 1 : 0) + (tieneDomingo ? 1 : 0) + (tienePeso ? 1 : 0) + (tieneCExpress ? 1 : 0) + (tieneSobrestock ? 3 : 0)) + '"><div class="motivo-cierre motivo-excepcion">POR EXCEPCIÓN SALE POR ' + escapeHtml(t.excepcionAgrupacionDestino || '') + '</div></td>' +
       '<td></td>' +
       '</tr>';
   }
@@ -139,11 +196,26 @@ function filaHtml(t, esPrimeraDeGrupo, esUltimaDeGrupo, tienePeso, tieneCExpress
   const claseExcepcionEntrada = t.entraPorExcepcion ? ' fila-entra-excepcion' : '';
   // "Doble salida": la tienda sale hoy por esta agrupación Y por otra; cada
   // una rellena solo sus columnas (t.camposFuera = las que NO son de aquí;
-  // 'extras' = PDTE, PESO, C.EXPRESS, SOBRESTOCK, VIERNES y DOMINGO, que se quedan
-  // siempre en la agrupación de origen).
+  // las casillas especiales pueden ir a una, a otra o quedar bloqueadas).
+  // Las casillas especiales van una a una (t.camposFuera trae su nombre,
+  // p.ej. 'peso' o 'sobrestock60'); en las dobles salidas guardadas antes
+  // de poder repartirlas sigue llegando 'extras' (todas en la de origen).
+  // t.camposNoAplica: casillas que esta agrupación solo tiene hoy porque
+  // las trae una doble salida (para esta tienda no se pueden rellenar).
   const esDoble = !!t.dobleSalida;
   const fuera = esDoble ? (t.camposFuera || []) : [];
   const esFuera = function (campo) { return fuera.indexOf(campo) !== -1; };
+  const noAplica = t.camposNoAplica || [];
+  const extraDoble = esDoble ? (t.camposExtra || null) : null;
+  // HTML de la casilla especial si NO se rellena aquí; null si se rellena.
+  const celdaExtraFuera = function (campo) {
+    if (esFuera('extras') || esFuera(campo)) {
+      if (extraDoble && extraDoble[CLAVE_EXTRA_DOBLE_[campo]] === 'bloqueado') return celdaBloqueadaDobleHtml_(campo);
+      return celdaOtraAgrupacionHtml_(campo, otra);
+    }
+    if (noAplica.indexOf(campo) !== -1) return celdaNoAplicaHtml_(campo);
+    return null;
+  };
   const otra = t.dobleOtraAgrupacion || '';
   const claseDoble = (esDoble && !t.entraPorExcepcion) ? ' fila-doble-salida' : '';
   // Etiqueta corta "⇄ DOBLE" al lado del nombre (para no estrechar la fila);
@@ -155,7 +227,14 @@ function filaHtml(t, esPrimeraDeGrupo, esUltimaDeGrupo, tienePeso, tieneCExpress
         ' · aquí: ' + (camposPropiosDobleTexto_(fuera, t.camposCompartidos) || 'solo PDTE')
       ) + '">&#8644; DOBLE</span>'
     : '';
-  const tituloEntrada = t.entraPorExcepcion
+  // Tienda puntual: no es de ninguna agrupación ese día, solo sale hoy por
+  // aquí. Etiqueta "PUNTUAL" al lado del nombre.
+  const avisoPuntualHtml = t.tiendaPuntual
+    ? '<span class="aviso-tienda-puntual" title="Tienda puntual: solo sale este día por aquí (se quita desde Bloqueos y cambios)">PUNTUAL</span>'
+    : '';
+  const tituloEntrada = t.tiendaPuntual
+    ? ' title="Tienda puntual: solo sale este día por aquí, no está en la plantilla."'
+    : t.entraPorExcepcion
     ? (esDoble
         ? ' title="Doble salida: hoy esta tienda sale por aquí y por ' + escapeAttr(otra) + '. Aquí solo se rellenan sus columnas."'
         : ' title="Sale por aquí hoy por un cambio puntual (excepción), no es de esta agrupación habitualmente."')
@@ -165,35 +244,46 @@ function filaHtml(t, esPrimeraDeGrupo, esUltimaDeGrupo, tienePeso, tieneCExpress
     return celdaConteoHtml(campo, t[campo], !!(t.forzados && t.forzados[campo] !== undefined));
   };
   const celdaExtra = function (campo, valor, step) {
-    if (esFuera('extras')) return celdaOtraAgrupacionHtml_(campo, otra);
+    const f = celdaExtraFuera(campo);
+    if (f) return f;
     return '<input class="celda" data-campo="' + campo + '" type="number"' + (step ? ' step="' + step + '"' : '') + ' value="' + (valor == null ? '' : valor) + '">';
   };
   return '<tr class="' + (claseGrupo.trim() + claseExcepcionEntrada + claseDoble).trim() + '" data-row="' + t.row + '" data-limite="' + escapeAttr(textoLimite_(t.limite)) + '" data-nombre="' + escapeAttr(t.nombre) + '"' + atrGrupo + tituloEntrada + '>' +
-    '<td class="nombre">' + escapeHtml(nombreLimpio) + badgeHtml + notaHtml + avisoDobleHtml + '</td>' +
-    '<td class="limite">' + textoLimite_(t.limite) + '</td>' +
-    (tieneViernes ? (esFuera('extras') && !t.excluidaViernes ? '<td>' + celdaOtraAgrupacionHtml_('viernes', otra) + '</td>' : celdaViernesHtml_(t)) : '') +
-    (tieneDomingo ? (esFuera('extras') && !t.excluidaDomingo ? '<td>' + celdaOtraAgrupacionHtml_('casillaDomingo', otra) + '</td>' : celdaDomingoHtml_(t)) : '') +
+    '<td class="nombre">' + escapeHtml(nombreLimpio) + badgeHtml + avisoPuntualHtml + notaHtml + avisoDobleHtml + '</td>' +
+    celdaLimiteHtml_(t) +
+    (tieneViernes ? (celdaExtraFuera('viernes') && !t.excluidaViernes ? '<td>' + celdaExtraFuera('viernes') + '</td>' : celdaViernesHtml_(t)) : '') +
+    (tieneDomingo ? (celdaExtraFuera('casillaDomingo') && !t.excluidaDomingo ? '<td>' + celdaExtraFuera('casillaDomingo') + '</td>' : celdaDomingoHtml_(t)) : '') +
     '<td>' + celdaNave('c60') + '</td>' +
     '<td>' + celdaNave('pta') + '</td>' +
     '<td>' + celdaNave('cart') + '</td>' +
+    (tienePeso ? '<td>' + celdaExtra('peso', t.peso, '0.01') + '</td>' : '') +
+    (tieneCExpress ? '<td>' + celdaExtra('cexpress', t.cexpress, '0.01') + '</td>' : '') +
+    // SOBRESTOCK separado por nave (60 / PTA / CART.): cada casilla cuenta
+    // como palets de esa nave (suma al TOTAL igual que la casilla de la nave).
+    // Bloqueado desde Rutas y tiendas: sale "NO" (se puede forzar con el
+    // permiso "Forzar palets", igual que las naves).
+    (tieneSobrestock ? CAMPOS_SOBRESTOCK_.map(function (s) {
+      const f = celdaExtraFuera(s.campo);
+      if (f) return '<td class="td-sobrestock">' + f + '</td>';
+      return '<td class="td-sobrestock">' + celdaConteoHtml(s.campo, t[s.campo] == null ? '' : t[s.campo], !!(t.forzados && t.forzados[s.campo] !== undefined)) + '</td>';
+    }).join('') : '') +
+    // PDTE y TOTAL, a la derecha del todo (TOTAL el último).
+    '<td>' + celdaExtra('pdte', t.pdte) + '</td>' +
     '<td>' +
       '<input class="celda celda-total" data-campo="total" type="number" value="' + t.total + '" readonly tabindex="-1" style="display:none">' +
       '<input class="celda celda-total-visual" data-campo="totalVisual" type="number" readonly tabindex="-1" title="Incluye el PDTE, el VIERNES y el DOMINGO. El límite del camión, la cabecera y el envío a agencia siguen contando solo 60+PTA+CART.">' +
       '<div class="diff-nota"></div>' +
     '</td>' +
-    '<td>' + celdaExtra('pdte', t.pdte) + '</td>' +
-    (tienePeso ? '<td>' + celdaExtra('peso', t.peso, '0.01') + '</td>' : '') +
-    (tieneCExpress ? '<td>' + celdaExtra('cexpress', t.cexpress, '0.01') + '</td>' : '') +
-    (tieneSobrestock ? '<td>' + celdaExtra('sobrestock', t.sobrestock, '0.01') + '</td>' : '') +
     // La X para bloquear la tienda ya no sale aquí: se hace desde "Bloqueo y cambios".
     '<td></td>' +
     '</tr>';
 }
 
 /**
- * Calcula TOTAL = 60 + PTA + CART automáticamente al escribir, y colorea la fila
- * en ámbar (1-2 palets de más, se acepta ciñéndose al límite) o rojo
- * (3 o más de más, hay que consultar a informática).
+ * Calcula TOTAL = 60 + PTA + CART (+ C.EXPRESS + SOBRESTOCK de las tres
+ * naves) automáticamente al escribir, y colorea la fila en ámbar (1-2
+ * palets de más) o rojo (3 o más de más). Debajo solo sale "+N sobre el
+ * límite".
  */
 function attachCalculoYValidacion(tr) {
   const limite = Number(tr.getAttribute('data-limite'));
@@ -201,7 +291,7 @@ function attachCalculoYValidacion(tr) {
   const ptaInput = tr.querySelector('input[data-campo="pta"]');
   const cartInput = tr.querySelector('input[data-campo="cart"]');
   const cexpressInput = tr.querySelector('input[data-campo="cexpress"]');
-  const sobrestockInput = tr.querySelector('input[data-campo="sobrestock"]');
+  const sobrestockInputs = CAMPOS_SOBRESTOCK_.map(function (s) { return tr.querySelector('input[data-campo="' + s.campo + '"]'); }).filter(Boolean);
   const totalInput = tr.querySelector('input[data-campo="total"]');
   const pdteInput = tr.querySelector('input[data-campo="pdte"]');
   const totalVisualInput = tr.querySelector('input[data-campo="totalVisual"]');
@@ -241,14 +331,14 @@ function attachCalculoYValidacion(tr) {
   }
 
   function recalcTotal() {
-    if (c60Input.value === '' && ptaInput.value === '' && cartInput.value === '' && (!cexpressInput || cexpressInput.value === '') && (!sobrestockInput || sobrestockInput.value === '')) {
+    if (c60Input.value === '' && ptaInput.value === '' && cartInput.value === '' && (!cexpressInput || cexpressInput.value === '') && sobrestockInputs.every(function (i) { return i.value === '' || i.classList.contains('celda-no'); })) {
       totalInput.value = '';
     } else {
       const m = parseFloat(c60Input.value) || 0;
       const p = parseFloat(ptaInput.value) || 0;
       const c = parseFloat(cartInput.value) || 0;
       const ce = cexpressInput ? (parseFloat(cexpressInput.value) || 0) : 0;
-      const so = sobrestockInput ? (parseFloat(sobrestockInput.value) || 0) : 0;
+      const so = sobrestockInputs.reduce(function (a, i) { return a + (parseFloat(i.value) || 0); }, 0);
       totalInput.value = m + p + c + ce + so;
     }
     validar();
@@ -270,11 +360,11 @@ function attachCalculoYValidacion(tr) {
     const exceso = (total + pdte + vie + dom) - limite;
     if (exceso >= 3) {
       tr.classList.add('fila-alerta');
-      nota.textContent = '+' + exceso + ' sobre el límite — consultar a informática';
+      nota.textContent = '+' + exceso + ' sobre el límite';
       nota.classList.add('alerta');
     } else if (exceso >= 1) {
       tr.classList.add('fila-aviso');
-      nota.textContent = '+' + exceso + ' sobre el límite — ceñirse al límite';
+      nota.textContent = '+' + exceso + ' sobre el límite';
       nota.classList.add('aviso');
     }
   }
@@ -291,8 +381,11 @@ function attachCalculoYValidacion(tr) {
     if (!pesoAuto) return;
     // "NO" sin forzar o casilla vacía cuentan como 0.
     const n = function (input) { return input ? (parseFloat(input.value) || 0) : 0; };
-    const vacias = c60Input.value === '' && ptaInput.value === '' && cartInput.value === '';
-    const kg = n(c60Input) * PESO_PALET_KG.c60 + n(ptaInput) * PESO_PALET_KG.pta + n(cartInput) * PESO_PALET_KG.cart;
+    const vacias = c60Input.value === '' && ptaInput.value === '' && cartInput.value === '' && sobrestockInputs.every(function (i) { return i.value === '' || i.classList.contains('celda-no'); });
+    // El sobrestock de cada nave pesa como un palet de esa nave.
+    const kg = (n(c60Input) + sobrestockDeNave_(tr, 'c60')) * PESO_PALET_KG.c60 +
+      (n(ptaInput) + sobrestockDeNave_(tr, 'pta')) * PESO_PALET_KG.pta +
+      (n(cartInput) + sobrestockDeNave_(tr, 'cart')) * PESO_PALET_KG.cart;
     pesoInput.value = (vacias || kg === 0) ? '' : kg;
   }
   if (pesoAuto) {
@@ -300,6 +393,7 @@ function attachCalculoYValidacion(tr) {
     c60Input.addEventListener('input', recalcPeso);
     ptaInput.addEventListener('input', recalcPeso);
     cartInput.addEventListener('input', recalcPeso);
+    sobrestockInputs.forEach(function (i) { i.addEventListener('input', recalcPeso); });
     // Al abrir el conteo, si aún no hay peso guardado pero sí palets, se rellena.
     if (pesoInput.value === '') recalcPeso();
   }
@@ -308,7 +402,7 @@ function attachCalculoYValidacion(tr) {
   ptaInput.addEventListener('input', recalcTotal);
   cartInput.addEventListener('input', recalcTotal);
   if (cexpressInput) cexpressInput.addEventListener('input', recalcTotal);
-  if (sobrestockInput) sobrestockInput.addEventListener('input', recalcTotal);
+  sobrestockInputs.forEach(function (i) { i.addEventListener('input', recalcTotal); });
   if (pdteInput) pdteInput.addEventListener('input', function () { validar(); recalcTotalVisual(); });
   if (viernesInput) viernesInput.addEventListener('input', function () { validar(); recalcTotalVisual(); });
   if (domingoInput) domingoInput.addEventListener('input', function () { validar(); recalcTotalVisual(); });
@@ -346,8 +440,10 @@ function attachForzarNo(tr) {
             input.classList.add('celda-forzada');
             input.setAttribute('data-forzado', '1');
             input.title = 'Forzado pese al "NO" original';
+            // El evento "input" ya actualiza el TOTAL y el contador de palets
+            // de la agrupación (actualizarTotalPalets es interna del panel).
             input.dispatchEvent(new Event('input', { bubbles: true }));
-            actualizarTotalPalets();
+            if (typeof actualizarTotalPalets === 'function') actualizarTotalPalets();
           }, false);
         }
       );
@@ -425,8 +521,27 @@ function attachValidacionGrupos(tableWrap) {
   });
 }
 
+// Casillas que se guardan en el conteo (mismo nombre que espera
+// guardar_conteo en el servidor).
+const CAMPOS_CONTEO_GUARDABLES_ = ['c60', 'pta', 'cart', 'pdte', 'peso', 'cexpress', 'sobrestock60', 'sobrestockPta', 'sobrestockCart', 'viernes', 'casillaDomingo'];
+
+/** Apunta en cada casilla (data-original) el valor que tiene ahora, que es
+ *  el que hay guardado en el servidor. Al guardar solo se mandan como
+ *  "cambiadas" las que el usuario haya tocado desde entonces: así una
+ *  pantalla sin refrescar no borra lo que hayan metido otros en las
+ *  casillas que no ha tocado. */
+function marcarOriginalesConteo_(tableWrap) {
+  tableWrap.querySelectorAll('table.conteo tbody input.celda[data-campo]').forEach(function (input) {
+    if (CAMPOS_CONTEO_GUARDABLES_.indexOf(input.getAttribute('data-campo')) === -1) return;
+    input.setAttribute('data-original', input.value);
+  });
+}
+
 function recogerFilas(tableWrap) {
   const filas = [];
+  // Lo que se manda como cambiado, para apuntarlo como "original" cuando el
+  // servidor confirme que se ha guardado (ver confirmarOriginalesConteo_).
+  const enviados = [];
   tableWrap.querySelectorAll('table.conteo tbody tr').forEach(function (tr) {
     if (tr.classList.contains('fila-cerrada') || tr.classList.contains('fila-grupo-header')) return; // tiendas cerradas y fila-resumen del grupo no se guardan
     // Tienda que hoy sale por otra agrupación (cambio puntual): su fila aquí
@@ -477,10 +592,19 @@ function recogerFilas(tableWrap) {
     // (ver seccion.tieneCExpress).
     const cexpress = get('cexpress');
     if (cexpress !== undefined) fila.cexpress = cexpress;
-    // Igual que "peso" y "cexpress", "sobrestock" solo existe si la ruta lo
-    // tiene activado (ver seccion.tieneSobrestock).
-    const sobrestock = get('sobrestock');
-    if (sobrestock !== undefined) fila.sobrestock = sobrestock;
+    // Igual que "peso" y "cexpress", el SOBRESTOCK (una casilla por nave)
+    // solo existe si la ruta lo tiene activado (ver seccion.tieneSobrestock).
+    // Con "NO" (bloqueado) se manda "NO" y, si se ha forzado, el número va
+    // en xxxForzado, igual que en 60/PTA/CART.
+    CAMPOS_SOBRESTOCK_.forEach(function (s) {
+      const inp = tr.querySelector('input[data-campo="' + s.campo + '"]');
+      if (!inp) return;
+      if (inp.classList.contains('celda-otra-agencia')) { fila[s.campo] = ''; return; }
+      const v = getConEscape(s.campo);
+      fila[s.campo] = v.valor;
+      fila[s.campo + 'Forzado'] = v.forzado;
+      fila[s.campo + 'ForzadoBorrado'] = v.borrado;
+    });
     // "viernes" solo existe si la agrupación lo tiene activado ese día (ver
     // seccion.tieneViernes) y la tienda no está excluida. Si no hay
     // casilla, no se manda nada y el backend deja el valor como estaba.
@@ -490,7 +614,32 @@ function recogerFilas(tableWrap) {
     // casilla DOMINGO activada y la tienda no está excluida).
     const casillaDomingo = get('casillaDomingo');
     if (casillaDomingo !== undefined) fila.casillaDomingo = casillaDomingo;
+    // Casillas que este usuario ha cambiado: el servidor solo toca esas.
+    // Y, de 60/PTA/CART., lo que había en pantalla antes de cambiarlo: si
+    // en el servidor ya no es eso (otra persona lo cambió mientras tanto),
+    // el servidor lo devuelve para avisar (ver avisarConflictosConteo_).
+    fila.cambiados = [];
+    fila.originales = {};
+    CAMPOS_CONTEO_GUARDABLES_.forEach(function (campo) {
+      const input = tr.querySelector('input[data-campo="' + campo + '"]');
+      if (!input) return;
+      if (!input.hasAttribute('data-original') || input.value !== input.getAttribute('data-original')) {
+        fila.cambiados.push(campo);
+        enviados.push({ input: input, valor: input.value });
+        if ((campo === 'c60' || campo === 'pta' || campo === 'cart') && input.hasAttribute('data-original') &&
+            input.getAttribute('data-forzado') !== '1') {
+          fila.originales[campo] = input.getAttribute('data-original');
+        }
+      }
+    });
     filas.push(fila);
   });
+  // No viaja al servidor (JSON no incluye propiedades extra de un array).
+  filas.enviados = enviados;
   return filas;
+}
+
+/** Tras guardar bien: lo que se mandó pasa a ser el valor "original". */
+function confirmarOriginalesConteo_(filas) {
+  (filas && filas.enviados || []).forEach(function (e) { e.input.setAttribute('data-original', e.valor); });
 }

@@ -108,6 +108,9 @@ function renderConfigPlantilla() {
       '<div class="plantilla-dias-fila" id="plantilla-dias-fila"></div>' +
       '<div id="plantilla-lista"><div class="loader"><span class="spinner-navy"></span><div>Cargando…</div></div></div>' +
     '</div>';
+  ajustarAlturaListaScrollable_('plantilla-lista');
+  window.addEventListener('resize', ajustarAlturasListasConfig_debounced_);
+  plIniciarVigia_();
 
   // Los días especiales (conteo especial de una fecha concreta) se piden
   // aparte; si fallan (p.ej. el backend aún no los tiene) se sigue igual
@@ -178,20 +181,23 @@ function pintarDiasPlantilla_() {
       botonesEspeciales + botonNuevoEspecial + botonPasados +
     '</div>' +
     (PLANTILLA_ESTADO.dia ? buscadoresPlantillaHtml_() : '') +
-    avisoDiaEspecialPlantillaHtml_();
+    avisoDiaEspecialPlantillaHtml_() +
+    '<div id="pl-bloq-franja-wrap"></div>';
   // "Añadir ruta nueva" va arriba a la derecha de la tarjeta, junto al
   // título (como los botones de acción del resto de pantallas), y no en
   // la fila de días, que así queda solo para días y buscador.
-  const accionesHeader = document.getElementById('plantilla-header-acciones');
-  if (accionesHeader) {
-    accionesHeader.innerHTML = (puedeEditarPlantilla_() && PLANTILLA_ESTADO.dia) ? botonAnadirRutaPlantillaHtml_() : '';
-  }
+  // Cabecera (botones de acción / Editar / Terminar edición), candados de
+  // la fila de días y franja del bloqueo de edición.
+  plPintarUIBloqueo_();
   cont.querySelectorAll('.plantilla-dias button[data-dia]').forEach(function (btn) {
     btn.onclick = function () {
-      if (btn.getAttribute('data-dia') === PLANTILLA_ESTADO.dia) return;
-      PLANTILLA_ESTADO.dia = btn.getAttribute('data-dia');
-      pintarDiasPlantilla_();
-      cargarPlantilla_();
+      const nuevo = btn.getAttribute('data-dia');
+      if (nuevo === PLANTILLA_ESTADO.dia) return;
+      plAntesDeCambiarDia_(function () {
+        PLANTILLA_ESTADO.dia = nuevo;
+        pintarDiasPlantilla_();
+        cargarPlantilla_();
+      });
     };
   });
   const btnPasados = document.getElementById('btn-plantilla-especiales-pasados');
@@ -210,9 +216,280 @@ function pintarDiasPlantilla_() {
   if (btnNuevo) btnNuevo.onclick = abrirModalNuevoDiaEspecial_;
   const btnEliminarEsp = document.getElementById('btn-plantilla-eliminar-especial');
   if (btnEliminarEsp) btnEliminarEsp.onclick = function () { confirmarEliminarDiaEspecial_(PLANTILLA_ESTADO.dia); };
-  const btnAnadirRuta = document.getElementById('btn-plantilla-anadir-ruta');
-  if (btnAnadirRuta) btnAnadirRuta.onclick = anadirRutaPlantilla_;
   if (PLANTILLA_ESTADO.dia) inicializarBuscadoresPlantilla_();
+  // La fila de días/buscador puede cambiar de alto: se recalcula el alto
+  // de la caja con scroll de las agrupaciones.
+  ajustarAlturaListaScrollable_('plantilla-lista');
+}
+
+/* ---------------- BOTÓN «SOBRESTOCKS (n/total)» ----------------
+ * Junto a «Añadir ruta nueva»: dice cuántas rutas de lunes a domingo
+ * tienen la casilla SOBRESTOCK y abre la ventana para elegirlas. */
+let SOBRESTOCK_TODAS_ESTADO_ = null; // { rutas, conSobrestock }
+
+function botonSobrestockTodasHtml_() {
+  return '<button type="button" class="btn-sobrestock-todas" id="btn-plantilla-sobrestock-todas" disabled>' +
+    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>' +
+    '<span class="btn-sobrestock-todas-texto">Sobrestocks…</span></button>';
+}
+
+function refrescarBotonSobrestockTodas_() {
+  llamarApi_('getEstadoSobrestockTodas', [])
+    .then(function (e) {
+      SOBRESTOCK_TODAS_ESTADO_ = e || null;
+      const btn = document.getElementById('btn-plantilla-sobrestock-todas');
+      if (!btn || !e) return;
+      const todasActivas = e.rutas > 0 && e.conSobrestock >= e.rutas;
+      btn.disabled = false;
+      btn.querySelector('.btn-sobrestock-todas-texto').textContent = 'Sobrestocks (' + e.conSobrestock + '/' + e.rutas + ')';
+      btn.title = e.conSobrestock + ' de ' + e.rutas + ' rutas (lunes a domingo) tienen la casilla SOBRESTOCK. Pulsa para ver cuáles y cambiarlas';
+    })
+    .catch(function () { /* si falla, el botón se queda desactivado */ });
+}
+
+/* ---------------- VENTANA «SOBRESTOCKS» ----------------
+ * Todas las agrupaciones de lunes a domingo con un check: marcada = tiene
+ * la casilla SOBRESTOCK. Al lado, los días en que sale esa ruta (verde =
+ * con sobrestock ese día; blanco = sin él), que se pueden tocar uno a uno.
+ * Nada se guarda hasta pulsar «Guardar». Al quitarla se borra el
+ * sobrestock contado de hoy en adelante (lo pasado se conserva). */
+const LETRAS_DIAS_SOB_ = { 1: 'L', 2: 'M', 3: 'X', 4: 'J', 5: 'V', 6: 'S', 7: 'D' };
+
+function abrirModalSobrestockRutas_() {
+  llamarApi_('getSobrestockRutas', [])
+    .then(function (lista) { pintarModalSobrestockRutas_(lista || []); })
+    .catch(mostrarErrorServidor);
+}
+
+function pintarModalSobrestockRutas_(lista) {
+  // Agrupar por nombre de ruta (la misma agrupación en varios días).
+  const grupos = [];
+  const porNombre = {};
+  lista.forEach(function (r) {
+    let g = porNombre[r.nombre];
+    if (!g) { g = porNombre[r.nombre] = { nombre: r.nombre, rutas: [] }; grupos.push(g); }
+    g.rutas.push(r);
+  });
+  grupos.sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
+  const original = {};
+  const actual = {};
+  lista.forEach(function (r) { original[r.id] = !!r.sobrestock; actual[r.id] = !!r.sobrestock; });
+
+  const box = document.getElementById('modal-box');
+  ['medio', 'peligro', 'usuario-form', 'anadir-tienda-modal'].forEach(function (c) { box.classList.remove(c); });
+  box.classList.add('ancho');
+  document.getElementById('modal-title').style.display = '';
+  document.getElementById('modal-title').textContent = 'Sobrestock por agrupación';
+  document.getElementById('modal-text').style.display = 'none';
+  document.getElementById('modal-textarea').style.display = 'none';
+  const custom = document.getElementById('modal-custom');
+  custom.style.display = 'block';
+  custom.innerHTML =
+    '<p class="sob-rutas-ayuda">Marcada = tiene la casilla SOBRESTOCK (60 / PTA / CART.). Los días de al lado se pueden tocar uno a uno. Solo lunes a domingo: los conteos especiales no se tocan.</p>' +
+    '<div class="sob-rutas-barra">' +
+      '<input type="text" id="sob-rutas-buscar" placeholder="Buscar agrupación…" autocomplete="off">' +
+      '<span class="sob-rutas-contador" id="sob-rutas-contador"></span>' +
+      '<button type="button" class="sob-rutas-todas" id="sob-rutas-marcar">Marcar todas</button>' +
+      '<button type="button" class="sob-rutas-todas" id="sob-rutas-quitar">Quitar todas</button>' +
+    '</div>' +
+    '<div class="modal-tabla-scroll sob-rutas-lista" id="sob-rutas-lista"></div>' +
+    '<div class="sob-rutas-aviso" id="sob-rutas-aviso" hidden></div>';
+
+  const listaEl = document.getElementById('sob-rutas-lista');
+  function pintarLista() {
+    const q = (document.getElementById('sob-rutas-buscar').value || '').trim().toLowerCase();
+    listaEl.innerHTML = grupos.filter(function (g) { return !q || g.nombre.toLowerCase().indexOf(q) !== -1; }).map(function (g) {
+      const con = g.rutas.filter(function (r) { return actual[r.id]; }).length;
+      const cambiada = g.rutas.some(function (r) { return actual[r.id] !== original[r.id]; });
+      return '<div class="sob-rutas-fila' + (cambiada ? ' cambiada' : '') + '">' +
+        '<label class="sob-rutas-check"><input type="checkbox" data-sob-grupo="' + escapeAttr(g.nombre) + '"' +
+          (con === g.rutas.length ? ' checked' : '') + (con > 0 && con < g.rutas.length ? ' data-indet="1"' : '') + '>' +
+          '<span>' + escapeHtml(g.nombre) + '</span></label>' +
+        '<div class="sob-rutas-dias">' +
+          [1, 2, 3, 4, 5, 6, 7].map(function (d) {
+            const r = g.rutas.find(function (x) { return Number(x.diaId) === d; });
+            if (!r) return '<span class="sob-dia vacio" title="No sale este día"></span>';
+            return '<button type="button" class="sob-dia' + (actual[r.id] ? ' activo' : '') + (actual[r.id] !== original[r.id] ? ' cambiado' : '') +
+              '" data-sob-ruta="' + escapeAttr(r.id) + '" title="' + escapeAttr(r.dia + ': ' + (actual[r.id] ? 'con sobrestock' : 'sin sobrestock') + '. Pulsa para cambiarlo') + '">' + LETRAS_DIAS_SOB_[d] + '</button>';
+          }).join('') +
+        '</div>' +
+      '</div>';
+    }).join('') || '<div class="sob-rutas-vacio">Ninguna agrupación con ese nombre.</div>';
+    listaEl.querySelectorAll('[data-indet]').forEach(function (c) { c.indeterminate = true; });
+    listaEl.querySelectorAll('[data-sob-grupo]').forEach(function (c) {
+      c.onchange = function () {
+        const g = porNombre[c.getAttribute('data-sob-grupo')];
+        g.rutas.forEach(function (r) { actual[r.id] = c.checked; });
+        refrescar();
+      };
+    });
+    listaEl.querySelectorAll('[data-sob-ruta]').forEach(function (b) {
+      b.onclick = function () { const id = b.getAttribute('data-sob-ruta'); actual[id] = !actual[id]; refrescar(); };
+    });
+  }
+  function refrescar() {
+    const scroll = listaEl.scrollTop;
+    pintarLista();
+    listaEl.scrollTop = scroll;
+    const total = lista.length;
+    const con = lista.filter(function (r) { return actual[r.id]; }).length;
+    document.getElementById('sob-rutas-contador').textContent = con + ' de ' + total + ' rutas con sobrestock';
+    const quitar = lista.filter(function (r) { return original[r.id] && !actual[r.id]; }).length;
+    const poner = lista.filter(function (r) { return !original[r.id] && actual[r.id]; }).length;
+    const aviso = document.getElementById('sob-rutas-aviso');
+    aviso.hidden = !quitar;
+    aviso.textContent = quitar ? 'Se quitará en ' + quitar + ' ruta' + (quitar === 1 ? '' : 's') + ' y se borrará su sobrestock ya contado de hoy en adelante (lo de días pasados se conserva).' : '';
+    const btn = document.getElementById('modal-confirm-btn');
+    if (btn) {
+      btn.disabled = !(quitar || poner);
+      btn.classList.toggle('peligro', !!quitar);
+      btn.textContent = (quitar || poner) ? 'Guardar (' + (poner ? '+' + poner : '') + (poner && quitar ? ' / ' : '') + (quitar ? '−' + quitar : '') + ')' : 'Guardar';
+    }
+  }
+  document.getElementById('sob-rutas-buscar').oninput = pintarLista;
+  document.getElementById('sob-rutas-marcar').onclick = function () { lista.forEach(function (r) { actual[r.id] = true; }); refrescar(); };
+  document.getElementById('sob-rutas-quitar').onclick = function () { lista.forEach(function (r) { actual[r.id] = false; }); refrescar(); };
+
+  const actions = document.getElementById('modal-actions');
+  actions.innerHTML =
+    '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
+    '<button class="modal-confirm" id="modal-confirm-btn" disabled>Guardar</button>';
+  document.getElementById('modal-overlay').style.display = 'flex';
+  document.getElementById('modal-cancel-btn').onclick = cerrarModal;
+  document.getElementById('modal-confirm-btn').onclick = function () {
+    const activar = lista.filter(function (r) { return !original[r.id] && actual[r.id]; }).map(function (r) { return r.id; });
+    const desactivar = lista.filter(function (r) { return original[r.id] && !actual[r.id]; }).map(function (r) { return r.id; });
+    if (!activar.length && !desactivar.length) { cerrarModal(); return; }
+    const btn = document.getElementById('modal-confirm-btn');
+    btn.disabled = true; btn.textContent = 'Guardando…';
+    llamarApi_('setSobrestockRutas', [activar, desactivar])
+      .then(function (res) {
+        cerrarModal();
+        const on = res && res.activadas != null ? res.activadas : activar.length;
+        const off = res && res.desactivadas != null ? res.desactivadas : desactivar.length;
+        mostrarToast('Sobrestock: ' + [on ? 'activado en ' + on : '', off ? 'quitado en ' + off : ''].filter(Boolean).join(' · ') + ' ruta' + ((on + off) === 1 ? '' : 's'));
+        refrescarBotonSobrestockTodas_();
+        if (PLANTILLA_ESTADO.dia) cargarPlantilla_({ silencioso: true });
+      })
+      .catch(function (err) {
+        btn.disabled = false;
+        refrescar();
+        mostrarErrorServidor(err);
+      });
+  };
+  refrescar();
+  setTimeout(function () { const i = document.getElementById('sob-rutas-buscar'); if (i) i.focus(); }, 30);
+}
+
+/* ---------------- REORDENAR POR HORA DE CARGA ----------------
+ * Ordena las rutas del día que se está viendo por la hora de carga de su
+ * nombre, de menos a más («(GAITE 5:00)» antes que «(PTA 8:00)»). Con
+ * franja («12:00 - 14:00») cuenta la primera hora. Las que no tienen hora
+ * («(PTA -)», «(GAITE NOCHE)», «(AMBAS NAVES)») van al final, en el orden
+ * en que estaban. Antes de guardar se enseña cómo quedaría. */
+function botonReordenarHoraHtml_() {
+  return '<button type="button" class="btn-sobrestock-todas" id="btn-plantilla-reordenar-hora" title="Ordenar las rutas de este día por hora de carga (de menos a más)">' +
+    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>' +
+    'Reordenar por hora de carga</button>';
+}
+
+/** Minutos desde las 00:00 de la hora de carga de una ruta, o null. */
+function minutosHoraCargaRuta_(nombre) {
+  const m = String(nombre || '').match(/\(([^)]*)\)\s*$/);
+  if (!m) return null;
+  const h = m[1].match(/(\d{1,2}):(\d{2})/);
+  if (!h) return null;
+  const hh = Number(h[1]), mm = Number(h[2]);
+  if (hh > 23 || mm > 59) return null;
+  return hh * 60 + mm;
+}
+
+function textoHoraCarga_(min) {
+  if (min == null) return 'sin hora';
+  return Math.floor(min / 60) + ':' + String(min % 60).padStart(2, '0');
+}
+
+/** Rutas del día ordenadas por hora de carga (las sin hora al final, en
+ *  el orden en que estaban). Cada fila: { nombre, antes (posición actual), min }. */
+function rutasOrdenadasPorHora_(secciones) {
+  const filas = (secciones || []).map(function (s, i) { return { nombre: s.nombre, antes: i + 1, min: minutosHoraCargaRuta_(s.nombre) }; });
+  return filas.sort(function (a, b) {
+    if (a.min == null && b.min == null) return a.antes - b.antes;
+    if (a.min == null) return 1;
+    if (b.min == null) return -1;
+    return a.min - b.min || a.antes - b.antes;
+  });
+}
+
+/** Pone el botón «Reordenar por hora de carga» en naranja palpitante cuando
+ *  las rutas del día no están en orden de hora (p. ej. tras añadir una ruta,
+ *  moverla o cambiarle la hora). Se llama cada vez que se repinta la lista. */
+function refrescarBotonReordenarHora_() {
+  const btn = document.getElementById('btn-plantilla-reordenar-hora');
+  if (!btn) return;
+  const secciones = PLANTILLA_ESTADO.secciones || [];
+  const desajustado = secciones.length > 1 &&
+    rutasOrdenadasPorHora_(secciones).some(function (f, i) { return f.antes !== i + 1; });
+  btn.classList.toggle('desajustado', desajustado);
+  btn.title = desajustado
+    ? 'Las rutas de este día no están en orden de hora de carga: pulsa para ver cómo quedarían ordenadas'
+    : 'Ordenar las rutas de este día por hora de carga (de menos a más)';
+}
+
+function abrirModalReordenarHora_() {
+  const secciones = PLANTILLA_ESTADO.secciones || [];
+  if (secciones.length < 2) { mostrarToast('No hay rutas que ordenar en este día'); return; }
+  const ordenadas = rutasOrdenadasPorHora_(secciones);
+  const cambian = ordenadas.filter(function (f, i) { return f.antes !== i + 1; }).length;
+  if (!cambian) { mostrarToast('Las rutas de ' + PLANTILLA_ESTADO.dia + ' ya están ordenadas por hora de carga'); return; }
+  const sinHora = ordenadas.filter(function (f) { return f.min == null; }).length;
+
+  const box = document.getElementById('modal-box');
+  ['ancho', 'peligro', 'usuario-form', 'anadir-tienda-modal'].forEach(function (c) { box.classList.remove(c); });
+  box.classList.remove('medio');
+  document.getElementById('modal-title').style.display = '';
+  document.getElementById('modal-title').textContent = 'Reordenar por hora de carga';
+  document.getElementById('modal-text').style.display = 'none';
+  document.getElementById('modal-textarea').style.display = 'none';
+  const custom = document.getElementById('modal-custom');
+  custom.style.display = 'block';
+  custom.innerHTML =
+    '<p class="sob-rutas-ayuda">Así quedarían las rutas de <b>' + escapeHtml(PLANTILLA_ESTADO.dia) + '</b>, de menos a más hora. ' +
+      'Cambian de sitio ' + cambian + ' de ' + ordenadas.length + '.' +
+      (sinHora ? ' Las ' + sinHora + ' sin hora van al final, en el orden de ahora.' : '') + '</p>' +
+    // Sin scroll: en 2 columnas (3 si hay muchas rutas), rellenando por columnas.
+    '<div class="reordenar-hora-lista" style="--filas:' + Math.ceil(ordenadas.length / (ordenadas.length > 36 ? 3 : 2)) + ';--cols:' + (ordenadas.length > 36 ? 3 : 2) + '">' +
+      ordenadas.map(function (f, i) {
+        const movida = f.antes !== i + 1;
+        return '<div class="reordenar-hora-fila' + (movida ? ' movida' : '') + (f.min == null ? ' sin-hora' : '') + '">' +
+          '<span class="reordenar-hora-pos">' + (i + 1) + '</span>' +
+          '<span class="reordenar-hora-hora">' + escapeHtml(textoHoraCarga_(f.min)) + '</span>' +
+          '<span class="reordenar-hora-nombre">' + escapeHtml(f.nombre) + '</span>' +
+          '<span class="reordenar-hora-antes">' + (movida ? 'antes ' + f.antes + 'º' : '') + '</span>' +
+        '</div>';
+      }).join('') +
+    '</div>';
+
+  const actions = document.getElementById('modal-actions');
+  actions.innerHTML =
+    '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
+    '<button class="modal-confirm" id="modal-confirm-btn">Confirmar</button>';
+  document.getElementById('modal-overlay').style.display = 'flex';
+  document.getElementById('modal-cancel-btn').onclick = cerrarModal;
+  document.getElementById('modal-confirm-btn').onclick = function () {
+    const btn = document.getElementById('modal-confirm-btn');
+    btn.disabled = true; btn.textContent = 'Ordenando…';
+    llamarApi_('ordenarRutasPlantilla', [PLANTILLA_ESTADO.dia, ordenadas.map(function (f) { return f.nombre; })])
+      .then(function () {
+        cerrarModal();
+        mostrarToast('Rutas ordenadas por hora de carga');
+        cargarPlantilla_({ silencioso: true });
+      })
+      .catch(function (err) {
+        btn.disabled = false; btn.textContent = 'Confirmar';
+        mostrarErrorServidor(err);
+      });
+  };
 }
 
 /* ---------------- DESPLEGABLE "PASADOS (n)" ----------------
@@ -264,9 +541,11 @@ function bindMenuEspecialesPasados_() {
       const dia = btn.getAttribute('data-ep-dia');
       PLANTILLA_ESTADO.verEspecialesPasados = false;
       if (dia === PLANTILLA_ESTADO.dia) { pintarDiasPlantilla_(); return; }
-      PLANTILLA_ESTADO.dia = dia;
-      pintarDiasPlantilla_();
-      cargarPlantilla_();
+      plAntesDeCambiarDia_(function () {
+        PLANTILLA_ESTADO.dia = dia;
+        pintarDiasPlantilla_();
+        cargarPlantilla_();
+      }, function () { pintarDiasPlantilla_(); });
     };
   });
   const mas = document.getElementById('especiales-pasados-mas');
@@ -334,6 +613,13 @@ function fechaCortaEspecial_(fecha) {
  *  especial ya pasado (esos quedan solo para consulta, para no cambiar
  *  lo que ya se usó ese día). */
 function puedeEditarPlantilla_() {
+  // Además, hay que haber pulsado «Editar» en ese día (bloqueo de edición).
+  return puedeEditarBasePlantilla_() && !!PL_BLOQ.mio && PL_BLOQ.mio === PLANTILLA_ESTADO.dia;
+}
+
+/** Permiso de plantilla y día editable (no es un conteo especial pasado),
+ *  sin mirar el bloqueo: decide si sale el botón «Editar». */
+function puedeEditarBasePlantilla_() {
   if (!tienePermiso('plantilla')) return false;
   const e = especialPlantilla_(PLANTILLA_ESTADO.dia);
   return !(e && e.pasado);
@@ -432,11 +718,42 @@ function abrirModalNuevoDiaEspecial_() {
       return;
     }
     btnCrear.disabled = true;
-    btnCrear.textContent = 'Creando…';
-    llamarApi_('crearDiaEspecial', [fecha, selectBase.value])
+    btnCrear.textContent = 'Comprobando…';
+    // Antes de crearlo: si ese día ya tiene notas, bloqueos o cambios, se
+    // avisa y se elige qué hacer con ellos (si no, se quedarían colgados del
+    // día normal y no se verían en el conteo especial).
+    llamarApi_('getAnotacionesDiaEspecial', [fecha, selectBase.value])
+      .then(function (info) {
+        if (info && Number(info.total) > 0) {
+          pedirQueHacerConAnotacionesEspecial_(fecha, selectBase.value, info, crear, function () {
+            btnCrear.disabled = false;
+            btnCrear.textContent = 'Crear';
+          });
+        } else {
+          crear(null);
+        }
+      })
+      .catch(function (err) {
+        btnCrear.disabled = false;
+        btnCrear.textContent = 'Crear';
+        mostrarError((err && err.message) ? err.message : 'No se ha podido comprobar ese día.');
+      });
+  };
+
+  function crear(anotaciones) {
+    const fecha = inputFecha.value;
+    const btn = document.getElementById('modal-confirm-btn');
+    const textoBtn = anotaciones ? (btn ? btn.textContent : 'Crear') : 'Crear';
+    if (btn) { btn.disabled = true; btn.textContent = 'Creando…'; }
+    llamarApi_('crearDiaEspecial', [fecha, selectBase.value, anotaciones])
       .then(function (res) {
         cerrarModal();
-        mostrarToast('Conteo especial creado');
+        const nP = (res && res.pasadas) || 0;
+        const nB = (res && res.borradas) || 0;
+        mostrarToast('Conteo especial creado' +
+          (anotaciones === 'pasar' ? ' · ' + nP + (nP === 1 ? ' anotación pasada' : ' anotaciones pasadas') + (nB ? ' (' + nB + ' sin sitio, borradas)' : '') : '') +
+          (anotaciones === 'borrar' ? ' · ' + nB + (nB === 1 ? ' anotación borrada' : ' anotaciones borradas') : ''));
+        if (res && res.nombre && PL_BLOQ.mio && PL_BLOQ.mio !== res.nombre) plSoltar_(true);
         PLANTILLA_ESTADO.dia = res && res.nombre ? res.nombre : PLANTILLA_ESTADO.dia;
         return llamarApi_('getDiasEspeciales', []).then(function (lista) {
           PLANTILLA_ESTADO.especiales = lista || [];
@@ -445,12 +762,59 @@ function abrirModalNuevoDiaEspecial_() {
         });
       })
       .catch(function (err) {
-        btnCrear.disabled = false;
-        btnCrear.textContent = 'Crear';
-        mostrarError((err && err.message) ? err.message : 'No se ha podido crear el conteo especial.');
+        const b = document.getElementById('modal-confirm-btn');
+        if (b) { b.disabled = false; b.textContent = textoBtn; }
+        const bb = document.getElementById('modal-borrar-anot-btn');
+        if (bb) bb.disabled = false;
+        mostrarErrorServidor(err);
       });
-  };
+  }
   setTimeout(function () { inputFecha.focus(); }, 50);
+}
+
+/** El día del conteo especial ya tiene anotaciones: se enseña qué hay y se
+ *  elige entre pasarlas al conteo especial, borrarlas o cancelar.
+ *  onElegir('pasar' | 'borrar') crea el conteo; onCancelar vuelve atrás. */
+function pedirQueHacerConAnotacionesEspecial_(fecha, diaBase, info, onElegir, onCancelar) {
+  const n = function (k) { return Number(info[k]) || 0; };
+  const lineas = [];
+  const add = function (k, uno, varios) { if (n(k)) lineas.push(n(k) + ' ' + (n(k) === 1 ? uno : varios)); };
+  add('notas', 'nota de agrupación', 'notas de agrupación');
+  add('bloqueos', 'bloqueo de conteo', 'bloqueos de conteo');
+  add('cambios', 'cambio puntual', 'cambios puntuales');
+  add('tiendasPuntuales', 'tienda puntual', 'tiendas puntuales');
+  add('forzados', 'palet forzado', 'palets forzados');
+  add('agrupacionesPuntuales', 'agrupación puntual', 'agrupaciones puntuales');
+  add('gruposPuntuales', 'agrupación con grupos de palets puntuales', 'agrupaciones con grupos de palets puntuales');
+  const sin = n('sinSitio');
+
+  document.getElementById('modal-box').classList.remove('peligro');
+  document.getElementById('modal-title').textContent = 'Ese día ya tiene anotaciones';
+  const custom = document.getElementById('modal-custom');
+  custom.innerHTML =
+    '<p class="confirm-puntual-intro">El <b>' + escapeHtml(formatearFechaLarga(fecha)) + '</b> ya tiene:</p>' +
+    '<ul class="confirm-puntual-lista">' + lineas.map(function (l) { return '<li>' + escapeHtml(l) + '</li>'; }).join('') + '</ul>' +
+    '<p>Están puestas sobre la plantilla normal de ' + escapeHtml(diaNormalDeFecha_(fecha)) + '. Si creas el conteo especial sin hacer nada, <b>dejarían de verse</b>. ¿Qué quieres hacer con ellas?</p>' +
+    (sin
+      ? '<p class="confirm-puntual-nota" style="color:var(--danger);font-weight:600;">' + sin + (sin === 1 ? ' no tiene' : ' no tienen') +
+        ' sitio en el conteo especial (esa agrupación o tienda no está en ' + escapeHtml(diaBase || 'un conteo vacío') + '): si las pasas, ' + (sin === 1 ? 'esa se borrará' : 'esas se borrarán') + '.</p>'
+      : '') +
+    '<p class="confirm-puntual-nota">Las notas del día (las generales) no cambian: se siguen viendo igual.</p>';
+
+  const actions = document.getElementById('modal-actions');
+  actions.innerHTML =
+    '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
+    '<button class="modal-confirm danger" id="modal-borrar-anot-btn">Borrarlas</button>' +
+    '<button class="modal-confirm" id="modal-confirm-btn">Pasarlas al conteo especial</button>';
+  document.getElementById('modal-cancel-btn').onclick = function () { cerrarModal(); if (onCancelar) onCancelar(); };
+  document.getElementById('modal-borrar-anot-btn').onclick = function () {
+    document.getElementById('modal-borrar-anot-btn').disabled = true;
+    onElegir('borrar');
+  };
+  document.getElementById('modal-confirm-btn').onclick = function () {
+    document.getElementById('modal-borrar-anot-btn').disabled = true;
+    onElegir('pasar');
+  };
 }
 
 function confirmarEliminarDiaEspecial_(nombre) {
@@ -463,6 +827,7 @@ function confirmarEliminarDiaEspecial_(nombre) {
       llamarApi_('eliminarDiaEspecial', [nombre])
         .then(function () {
           mostrarToast('Conteo especial eliminado');
+          if (PL_BLOQ.mio === nombre) plSoltar_(true);
           PLANTILLA_ESTADO.especiales = (PLANTILLA_ESTADO.especiales || []).filter(function (x) { return x.nombre !== nombre; });
           PLANTILLA_ESTADO.dia = null;
           PLANTILLA_ESTADO.secciones = [];
@@ -509,7 +874,9 @@ function cargarPlantilla_(opts) {
   // normal -- se mantiene el contenido anterior visible hasta que llega
   // la respuesta, y se restaura la posición de scroll al terminar.
   const silencioso = opts && opts.silencioso;
-  const scrollY = window.scrollY;
+  // En el PC se desplaza la ventana; en el móvil, el contenido (main).
+  const scroller = contenedorScrollPlantilla_(listaEl);
+  const scrollY = scroller === window ? window.scrollY : scroller.scrollTop;
   if (!silencioso) listaEl.innerHTML = '<div class="loader"><span class="spinner-navy"></span><div>Cargando…</div></div>';
   // En un conteo especial se traen también los cambios puntuales de esa
   // fecha, para marcarlos en la lista (si falla, se pinta igual sin ellos).
@@ -518,7 +885,11 @@ function cargarPlantilla_(opts) {
     llamarApi_('getPlantillaDia', [diaPedido]),
     especialPlantilla_(diaPedido)
       ? llamarApi_('getCambiosPuntualesDiaEspecial', [diaPedido]).catch(function () { return []; })
-      : Promise.resolve([])
+      : Promise.resolve([]),
+    // Palets "en espera" de agrupaciones eliminadas (si falla, se pinta igual).
+    llamarApi_('getConteosEnEspera', [diaPedido]).catch(function () { return []; }),
+    // Rutas con FACTURAR activo (si falla, el interruptor sale apagado).
+    llamarApi_('getRutasFacturar', [diaPedido]).catch(function () { return []; })
   ])
     .then(function (res) {
       const resultado = res[0];
@@ -526,8 +897,13 @@ function cargarPlantilla_(opts) {
       if (PLANTILLA_ESTADO.dia !== diaPedido) return; // se cambió de día mientras cargaba
       PLANTILLA_ESTADO.secciones = (resultado && resultado.secciones) || [];
       PLANTILLA_ESTADO.puntuales = res[1] || [];
+      PLANTILLA_ESTADO.enEspera = res[2] || [];
+      const rutasFacturar = res[3] || [];
+      PLANTILLA_ESTADO.secciones.forEach(function (s) { s.tieneFacturar = rutasFacturar.indexOf(s.nombre) !== -1; });
       pintarPlantilla_();
-      if (silencioso) window.scrollTo(0, scrollY);
+      if (silencioso) {
+        if (scroller === window) window.scrollTo(0, scrollY); else scroller.scrollTop = scrollY;
+      }
     })
     .catch(function (err) {
       document.body.classList.remove('plantilla-guardando-orden');
@@ -730,15 +1106,36 @@ function dividirNombreTiendaPlantilla_(nombre) {
  *  tiendas". campo: 'c60' | 'pta' | 'cart'. Visible para todos (para que
  *  el usuario normal vea qué está bloqueado), pero solo pulsable si es
  *  admin. */
+// Campo de la casilla -> propiedad de la tienda (plantilla) con su bloqueo.
+// Las de SOBRESTOCK (sobrestock60 / sobrestockPta / sobrestockCart) se
+// bloquean igual que las naves: en el conteo salen "NO".
+const CLAVE_BLOQUEO_PLANTILLA_ = {
+  c60: 'bloqueo60', pta: 'bloqueoPta', cart: 'bloqueoCart',
+  sobrestock60: 'bloqueoSob60', sobrestockPta: 'bloqueoSobPta', sobrestockCart: 'bloqueoSobCart'
+};
+
 function botonBloqueoPlantillaHtml_(t, campo, etiqueta) {
-  const bloqueado = campo === 'c60' ? t.bloqueo60 : (campo === 'pta' ? t.bloqueoPta : t.bloqueoCart);
+  const bloqueado = !!t[CLAVE_BLOQUEO_PLANTILLA_[campo]];
+  const esSob = campo.indexOf('sobrestock') === 0;
+  const nombre = esSob ? 'Sobrestock ' + etiqueta : etiqueta;
   const titulo = bloqueado
-    ? etiqueta + ' bloqueada para esta tienda (sale "NO" en el conteo). Pulsa para desbloquear'
-    : etiqueta + ' carga para esta tienda. Pulsa para bloquearla en los conteos';
+    ? nombre + ' bloqueado para esta tienda (sale "NO" en el conteo). Pulsa para desbloquear'
+    : nombre + (esSob ? ' permitido' : ' carga') + ' para esta tienda. Pulsa para bloquear' + (esSob ? 'lo' : 'la') + ' en los conteos';
   const candado = bloqueado
     ? '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
     : '';
   return '<button type="button" class="plantilla-tienda-bloqueo' + (bloqueado ? ' activo' : '') + '" data-bloqueo-row="' + t.row + '" data-bloqueo-campo="' + campo + '" data-bloqueo-activo="' + (bloqueado ? '1' : '0') + '" title="' + titulo + '"' + (puedeEditarPlantilla_() ? '' : ' disabled') + '>' + candado + etiqueta + '</button>';
+}
+
+/** Bloqueos del SOBRESTOCK de la tienda (SOBR. 60 / PTA / CART.), aparte
+ *  de los de las naves. Solo salen si la ruta tiene la casilla SOBRESTOCK. */
+function bloqueosSobrestockPlantillaHtml_(t) {
+  return '<span class="plantilla-tienda-bloqueos-sob" title="Bloquear el sobrestock de una nave en esta tienda (sale &quot;NO&quot; en el conteo)">' +
+    '<span class="plantilla-tienda-bloqueos-sob-label">SOBR.</span>' +
+    botonBloqueoPlantillaHtml_(t, 'sobrestock60', '60') +
+    botonBloqueoPlantillaHtml_(t, 'sobrestockPta', 'PTA') +
+    botonBloqueoPlantillaHtml_(t, 'sobrestockCart', 'CART.') +
+  '</span>';
 }
 
 /** Franja bajo la cabecera de cada ruta con los interruptores de la
@@ -762,6 +1159,9 @@ function opcionesRutaPlantillaHtml_(s) {
     chip('chip-viernes', 'viernes', s.tieneViernes, 'VIERNES', 'Quitar la casilla VIERNES de esta ruta', 'Activar la casilla VIERNES en el conteo de esta ruta (suma al total de la tienda, no a la carga)') +
     chip('chip-domingo', 'domingo', s.tieneCasillaDomingo, 'DOMINGO', 'Quitar la casilla DOMINGO de esta ruta', 'Activar la casilla DOMINGO en el conteo de esta ruta (suma al total de la tienda, no a la carga)') +
     chip('chip-azul', 'pdfespecial', s.tienePdfEspecial, 'PDF ESPECIAL', 'Quitar el PDF ESPECIAL de esta ruta', 'Activar el PDF ESPECIAL para esta ruta') +
+    // FACTURAR: opción «Facturar» en el sobre del conteo (email aparte a
+    // contabilidad). El estado viene de get_rutas_facturar (ver cargarPlantilla_).
+    chip('chip-facturar', 'facturar', s.tieneFacturar, 'FACTURAR', 'Quitar la opción Facturar de esta ruta', 'Activar la opción Facturar (en el sobre del conteo) para esta ruta') +
   '</div>';
 }
 
@@ -779,16 +1179,22 @@ function cabeceraTiendasPlantillaHtml_() {
 }
 
 function pintarPlantilla_() {
+  refrescarBotonReordenarHora_();
   const listaEl = document.getElementById('plantilla-lista');
   document.body.classList.remove('plantilla-guardando-orden');
   if (!listaEl) return;
+  // Igual que Configuración agencias: la cabecera (título, días, buscador)
+  // se queda fija y solo se desplaza la lista de agrupaciones, en su caja
+  // con scroll propio (#plantilla-lista).
+  ajustarAlturaListaScrollable_('plantilla-lista');
 
   if (!PLANTILLA_ESTADO.secciones.length) {
-    listaEl.innerHTML = '<div class="festivos-vacio">Sin rutas configuradas para este día.</div>';
+    listaEl.innerHTML = avisoConteosEnEsperaHtml_() + '<div class="festivos-vacio">Sin rutas configuradas para este día.</div>';
+    engancharAvisoConteosEnEspera_();
     return;
   }
 
-  listaEl.innerHTML = PLANTILLA_ESTADO.secciones.map(function (s, si) {
+  listaEl.innerHTML = avisoConteosEnEsperaHtml_() + PLANTILLA_ESTADO.secciones.map(function (s, si) {
     let piezasTiendas = [];
     // Tiendas que ese día ENTRAN en esta agrupación por un cambio puntual
     // (solo en conteos especiales). Se intercalan entre las tiendas según
@@ -800,11 +1206,19 @@ function pintarPlantilla_() {
       const idSeguro = 'pt' + si + '_' + ti;
       const tieneNota = !!t.nota;
 
-      const partesNombre = dividirNombreTiendaPlantilla_(t.nombre);
-      const camposNombreHtml = partesNombre
+      // Tienda repetida en esta misma ruta (conteo especial): se enseña sin
+      // la marca " (2ª)" y con la etiqueta morada «Repetida · 2ª».
+      const vueltaRep = vueltaTiendaRepetida(t.nombre);
+      const nombreSinRep = quitarMarcaRepetida(t.nombre);
+      const partesNombre = dividirNombreTiendaPlantilla_(nombreSinRep);
+      const repetidaHtml = vueltaRep
+        ? '<span class="plantilla-tienda-repetida-badge" title="Esta tienda ya sale antes en esta misma ruta">' + svgTiendaRepetida_(11) + 'Repetida · ' + vueltaRep + 'ª</span>' +
+          '<span class="plantilla-tienda-repetida-txt">Solo este día · ya sale antes en esta ruta</span>'
+        : '';
+      const camposNombreHtml = (partesNombre
         ? '<span class="numero" title="Número de tienda">' + escapeHtml(partesNombre.numero) + '</span>' +
           '<span class="nombre" title="Nombre de la tienda">' + escapeHtml(partesNombre.resto) + '</span>'
-        : '<span class="nombre" title="Nombre de la tienda">' + escapeHtml(t.nombre) + '</span>';
+        : '<span class="nombre" title="Nombre de la tienda">' + escapeHtml(nombreSinRep) + '</span>') + repetidaHtml;
 
       const notaLineaHtml = tieneNota
         ? '<div class="plantilla-tienda-notatxt" title="' + (t.notaGrupoId ? 'Grupo de palets' : 'Comentario de la tienda') + '">' +
@@ -830,7 +1244,7 @@ function pintarPlantilla_() {
         : '';
 
       piezasTiendas.push(
-        '<div class="plantilla-tienda' + (ti === 0 ? ' primera' : '') + (tieneNota ? ' con-nota' : '') + (puntualSale ? (puntualSale.modo === 'doble' ? ' sale-puntual doble' : ' sale-puntual') : '') + '" data-tienda-row="' + t.row + '">' +
+        '<div class="plantilla-tienda' + (ti === 0 ? ' primera' : '') + (tieneNota ? ' con-nota' : '') + (puntualSale ? (puntualSale.modo === 'doble' ? ' sale-puntual doble' : ' sale-puntual') : '') + (vueltaRep ? ' repetida' : '') + '" data-tienda-row="' + t.row + '">' +
           // Asa para arrastrar la tienda dentro de su ruta (sustituye a las
           // antiguas flechas subir/bajar). Solo con permiso de plantilla.
           (puedeEditarPlantilla_() && (s.tiendas.length + puntualesEntran.length) > 1
@@ -848,13 +1262,27 @@ function pintarPlantilla_() {
             (s.tieneCasillaDomingo ? botonDomingoTiendaPlantillaHtml_(t) : '') +
             botonBloqueoPlantillaHtml_(t, 'c60', '60') +
             botonBloqueoPlantillaHtml_(t, 'pta', 'PTA') +
-            botonBloqueoPlantillaHtml_(t, 'cart', 'CART.')) +
+            botonBloqueoPlantillaHtml_(t, 'cart', 'CART.') +
+            (s.tieneSobrestock ? bloqueosSobrestockPlantillaHtml_(t) : '')) +
           '</div>' +
           '<button type="button" class="plantilla-tienda-nota' + (tieneNota ? ' con-dato' : '') + '" data-nota-fila="' + t.row + '" data-nota-texto="' + escapeAttr(t.nota || '') + '" data-nota-grupo="' + (t.notaGrupoId ? '1' : '0') + '" title="' + (t.notaGrupoId ? 'Pertenece a un grupo de palets: edítalo desde Grupos de palets' : (tieneNota ? 'Editar comentario' : 'Añadir comentario')) + '"' + (puedeEditarPlantilla_() ? '' : ' disabled') + '>' +
             '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41 11 3.83A2 2 0 0 0 9.59 3.24L3 3v6.59a2 2 0 0 0 .59 1.41l9.58 9.58a2 2 0 0 0 2.83 0l4.59-4.59a2 2 0 0 0 0-2.83z"/><circle cx="7.5" cy="7.5" r="1.2"/></svg></button>' +
           (puedeEditarPlantilla_() ? (
             '<button type="button" class="plantilla-tienda-mover" data-mover-tienda="' + t.row + '" title="Mover a otra agrupación">' +
               '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg></button>' +
+            // Conteo especial: copiar la tienda a otra agrupación ese día
+            // (doble salida). Si ya tiene un cambio puntual o una doble
+            // salida ese día, no se ofrece (solo puede tener uno).
+            ((especialPlantilla_(PLANTILLA_ESTADO.dia) && !puntualSale)
+              ? '<button type="button" class="plantilla-tienda-doble" data-doble-tienda="' + t.row + '" title="Doble salida: que esta tienda salga también por otra agrupación este día">' +
+                  '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg></button>'
+              : '') +
+            // Conteo especial: repetir la tienda en esta MISMA ruta (otra
+            // vuelta). Se añade al final y se coloca arrastrándola.
+            (especialPlantilla_(PLANTILLA_ESTADO.dia)
+              ? '<button type="button" class="plantilla-tienda-repetir" data-repetir-tienda="' + t.row + '" data-repetir-nombre="' + escapeAttr(nombreSinRep) + '" title="Repetir esta tienda en esta misma ruta (otra vuelta, solo este día)">' +
+                  svgTiendaRepetida_(13).replace('stroke-width="2.6"', 'stroke-width="2"') + '</button>'
+              : '') +
             '<button type="button" class="plantilla-tienda-editar" data-editar-tienda="' + t.row + '" title="Límite de palets de esta tienda">' +
               '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg></button>' +
             '<button type="button" class="plantilla-tienda-borrar" data-borrar-tienda="' + t.row + '" title="Eliminar tienda">' +
@@ -900,7 +1328,7 @@ function pintarPlantilla_() {
                 botonBloqueoPlantillaHtml_(tOrigen, 'pta', 'PTA') +
                 botonBloqueoPlantillaHtml_(tOrigen, 'cart', 'CART.') +
               '</div>'
-            : '') +
+            : (p.modo === 'doble' ? extrasDoblePuntualPlantillaHtml_(p) : '')) +
           (puedeEditarPlantilla_()
             ? '<button type="button" class="plantilla-tienda-nota' + (p.grupoId ? ' con-dato' : '') + '" data-grupo-puntual="' + escapeAttr(p.id) + '" title="Grupo de palets de esta tienda este día"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41 11 3.83A2 2 0 0 0 9.59 3.24L3 3v6.59a2 2 0 0 0 .59 1.41l9.58 9.58a2 2 0 0 0 2.83 0l4.59-4.59a2 2 0 0 0 0-2.83z"/><circle cx="7.5" cy="7.5" r="1.2"/></svg></button>'
             : '') +
@@ -954,12 +1382,22 @@ function pintarPlantilla_() {
             '<button type="button" data-bajar-ruta="' + escapeAttr(s.nombre) + '"' + (si === PLANTILLA_ESTADO.secciones.length - 1 ? ' disabled' : '') + ' title="Bajar ruta">' +
               '<svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>' +
           '</div>' +
+          // «Mover»: llevar la ruta de una vez arriba del todo, abajo del
+          // todo o justo debajo de otra (las flechas mueven de una en una).
+          (puedeEditarPlantilla_() && PLANTILLA_ESTADO.secciones.length > 1
+            ? '<button type="button" class="plantilla-ruta-mover" data-colocar-ruta="' + escapeAttr(s.nombre) + '" title="Mover esta ruta a otro sitio del día">' +
+                '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v16M3 8l4-4 4 4"/><path d="M17 20V4M13 16l4 4 4-4"/></svg>Mover</button>'
+            : '') +
           '<span class="plantilla-ruta-nombre-texto">' + escapeHtml(s.nombre) + '</span>' +
           (puedeEditarPlantilla_()
             ? '<button type="button" class="plantilla-ruta-editar" data-editar-ruta="' + escapeAttr(s.nombre) + '" title="Editar ubicación y hora de carga">' +
                 '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg></button>'
             : '') +
           '<span class="plantilla-ruta-contador">' + s.tiendas.length + (s.tiendas.length === 1 ? ' tienda' : ' tiendas') + '</span>' +
+          (function () {
+            const nRep = s.tiendas.filter(function (t) { return vueltaTiendaRepetida(t.nombre); }).length;
+            return nRep ? '<span class="plantilla-ruta-contador repetidas">' + nRep + (nRep === 1 ? ' repetida' : ' repetidas') + '</span>' : '';
+          })() +
           (puntualesEntran.length ? '<span class="plantilla-ruta-contador puntual">+' + puntualesEntran.length + ' puntual' + (puntualesEntran.length === 1 ? '' : 'es') + '</span>' : '') +
           '<div class="plantilla-ruta-spacer"></div>' +
           (puedeEditarPlantilla_() ? (
@@ -970,7 +1408,11 @@ function pintarPlantilla_() {
               'Orden retirada' + (s.ordenRetirada && s.ordenRetirada.length ? ' (' + s.ordenRetirada.length + ')' : '') +
             '</button>' +
             (function () {
-              const numGrupos = new Set(s.tiendas.filter(function (t) { return t.notaGrupoId; }).map(function (t) { return t.notaGrupoId; })).size;
+              // Cuenta también los grupos de las tiendas puntuales (en un
+              // conteo especial puede haber grupos con solo puntuales).
+              const idsGrupos = new Set(s.tiendas.filter(function (t) { return t.notaGrupoId; }).map(function (t) { return t.notaGrupoId; }));
+              puntualesEntran.forEach(function (p) { if (p.grupoId) idsGrupos.add(p.grupoId); });
+              const numGrupos = idsGrupos.size;
               return '<button type="button" class="plantilla-ruta-grupos' + (numGrupos ? ' activo' : '') + '" data-grupos-ruta="' + escapeAttr(s.nombre) + '" title="' + (numGrupos ? 'Editar los grupos de palets (' + numGrupos + ')' : 'Agrupar tiendas que comparten un límite de palets') + '">' +
                 '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>' +
                 'Grupos de palets' + (numGrupos ? ' (' + numGrupos + ')' : '') +
@@ -1008,6 +1450,7 @@ function pintarPlantilla_() {
   listaEl.querySelectorAll('[data-borrar-notacarga]').forEach(function (btn) {
     btn.onclick = function () { confirmarEliminarNotaCargaPlantilla_(btn.getAttribute('data-borrar-notacarga')); };
   });
+  engancharAvisoConteosEnEspera_();
   listaEl.querySelectorAll('[data-anadir-notacarga]').forEach(function (btn) {
     btn.onclick = function () { abrirModalAnadirNotaCargaPlantilla_(btn.getAttribute('data-anadir-notacarga')); };
   });
@@ -1028,6 +1471,9 @@ function pintarPlantilla_() {
   });
   listaEl.querySelectorAll('[data-borrar-tienda]').forEach(function (btn) {
     btn.onclick = function () { confirmarEliminarTiendaPlantilla_(btn.getAttribute('data-borrar-tienda')); };
+  });
+  listaEl.querySelectorAll('[data-extras-puntual]').forEach(function (btn) {
+    btn.onclick = function () { abrirModalExtrasDoblePlantilla_(btn.getAttribute('data-extras-puntual')); };
   });
   listaEl.querySelectorAll('[data-grupo-puntual]').forEach(function (btn) {
     btn.onclick = function () { abrirModalGrupoPuntualPlantilla_(btn.getAttribute('data-grupo-puntual')); };
@@ -1053,12 +1499,21 @@ function pintarPlantilla_() {
   listaEl.querySelectorAll('[data-mover-tienda]').forEach(function (btn) {
     btn.onclick = function () { confirmarMoverTiendaPlantilla_(btn.getAttribute('data-mover-tienda')); };
   });
+  listaEl.querySelectorAll('[data-repetir-tienda]').forEach(function (btn) {
+    btn.onclick = function () { repetirTiendaPlantilla_(Number(btn.getAttribute('data-repetir-tienda')), btn.getAttribute('data-repetir-nombre')); };
+  });
+  listaEl.querySelectorAll('[data-doble-tienda]').forEach(function (btn) {
+    btn.onclick = function () { abrirModalDobleSalidaPlantilla_(btn.getAttribute('data-doble-tienda')); };
+  });
   activarArrastreTiendasPlantilla_(listaEl);
   listaEl.querySelectorAll('[data-subir-ruta]').forEach(function (btn) {
     btn.onclick = function () { moverRutaPlantilla_(btn.getAttribute('data-subir-ruta'), 'arriba'); };
   });
   listaEl.querySelectorAll('[data-bajar-ruta]').forEach(function (btn) {
     btn.onclick = function () { moverRutaPlantilla_(btn.getAttribute('data-bajar-ruta'), 'abajo'); };
+  });
+  listaEl.querySelectorAll('[data-colocar-ruta]').forEach(function (btn) {
+    btn.onclick = function () { abrirModalColocarRutaPlantilla_(btn.getAttribute('data-colocar-ruta')); };
   });
   listaEl.querySelectorAll('[data-anadir-tienda-ruta]').forEach(function (btn) {
     btn.onclick = function () { abrirModalAnadirTiendaPlantilla_(btn.getAttribute('data-anadir-tienda-ruta')); };
@@ -1090,6 +1545,9 @@ function pintarPlantilla_() {
   });
   listaEl.querySelectorAll('[data-domingo-row]').forEach(function (btn) {
     btn.onclick = function () { toggleDomingoTiendaPlantilla_(btn.getAttribute('data-domingo-row'), btn.getAttribute('data-domingo-incluida') === '1'); };
+  });
+  listaEl.querySelectorAll('[data-toggle-facturar]').forEach(function (btn) {
+    btn.onclick = function () { toggleFacturarRutaPlantilla_(btn.getAttribute('data-toggle-facturar'), btn.getAttribute('data-facturar-activo') === '1'); };
   });
   listaEl.querySelectorAll('[data-toggle-pdfespecial]').forEach(function (btn) {
     btn.onclick = function () { togglePdfEspecialRutaPlantilla_(btn.getAttribute('data-toggle-pdfespecial'), btn.getAttribute('data-pdfespecial-activo') === '1'); };
@@ -1124,7 +1582,8 @@ function togglePesoRutaPlantilla_(nombreRuta, activoActualmente) {
       'Quitar la casilla PESO',
       '¿Seguro que quieres quitar la casilla PESO de "' + nombreRuta + '"? Se borrarán los valores de peso ya guardados en esta ruta.',
       function () { guardarPlantillaOptimista_(mutar, 'desactivarPesoRuta', [PLANTILLA_ESTADO.dia, nombreRuta], 'Casilla PESO desactivada'); },
-      true
+      true,
+      'Quitar'
     );
     return;
   }
@@ -1146,7 +1605,8 @@ function toggleCExpressRutaPlantilla_(nombreRuta, activoActualmente) {
       'Quitar la casilla C.EXPRESS',
       '¿Seguro que quieres quitar la casilla C.EXPRESS de "' + nombreRuta + '"? Se borrarán los valores de C.EXPRESS ya guardados en esta ruta.',
       function () { guardarPlantillaOptimista_(mutar, 'desactivarCExpressRuta', [PLANTILLA_ESTADO.dia, nombreRuta], 'Casilla C.EXPRESS desactivada'); },
-      true
+      true,
+      'Quitar'
     );
     return;
   }
@@ -1168,7 +1628,8 @@ function toggleSobrestockRutaPlantilla_(nombreRuta, activoActualmente) {
       'Quitar la casilla SOBRESTOCK',
       '¿Seguro que quieres quitar la casilla SOBRESTOCK de "' + nombreRuta + '"? Se borrarán los valores de SOBRESTOCK ya guardados en esta ruta.',
       function () { guardarPlantillaOptimista_(mutar, 'desactivarSobrestockRuta', [PLANTILLA_ESTADO.dia, nombreRuta], 'Casilla SOBRESTOCK desactivada'); },
-      true
+      true,
+      'Quitar'
     );
     return;
   }
@@ -1191,7 +1652,8 @@ function toggleViernesRutaPlantilla_(nombreRuta, activoActualmente) {
       'Quitar la casilla VIERNES',
       '¿Seguro que quieres quitar la casilla VIERNES de "' + nombreRuta + '"? Se borrarán los valores de VIERNES ya guardados en esta ruta.',
       function () { guardarPlantillaOptimista_(mutar, 'desactivarViernesRuta', [PLANTILLA_ESTADO.dia, nombreRuta], 'Casilla VIERNES desactivada'); },
-      true
+      true,
+      'Quitar'
     );
     return;
   }
@@ -1226,7 +1688,8 @@ function toggleViernesTiendaPlantilla_(row, incluidaActualmente) {
     'Excluir del VIERNES',
     'Esta tienda dejará de llevar la casilla VIERNES (saldrá en gris con una X). Si ya tenía algo escrito en VIERNES, se borrará. ¿Seguro?',
     function () { guardarPlantillaOptimista_(mutar, 'excluirViernesTiendaPlantilla', [PLANTILLA_ESTADO.dia, row], 'Tienda excluida del VIERNES'); },
-    true
+    true,
+    'Excluir'
   );
 }
 
@@ -1245,7 +1708,8 @@ function toggleDomingoRutaPlantilla_(nombreRuta, activoActualmente) {
       'Quitar la casilla DOMINGO',
       '¿Seguro que quieres quitar la casilla DOMINGO de "' + nombreRuta + '"? Se borrarán los valores de DOMINGO ya guardados en esta ruta.',
       function () { guardarPlantillaOptimista_(mutar, 'desactivarDomingoRuta', [PLANTILLA_ESTADO.dia, nombreRuta], 'Casilla DOMINGO desactivada'); },
-      true
+      true,
+      'Quitar'
     );
     return;
   }
@@ -1280,7 +1744,8 @@ function toggleDomingoTiendaPlantilla_(row, incluidaActualmente) {
     'Excluir del DOMINGO',
     'Esta tienda dejará de llevar la casilla DOMINGO (saldrá en gris con una X). Si ya tenía algo escrito en DOMINGO, se borrará. ¿Seguro?',
     function () { guardarPlantillaOptimista_(mutar, 'excluirDomingoTiendaPlantilla', [PLANTILLA_ESTADO.dia, row], 'Tienda excluida del DOMINGO'); },
-    true
+    true,
+    'Excluir'
   );
 }
 
@@ -1297,15 +1762,26 @@ function togglePdfEspecialRutaPlantilla_(nombreRuta, activoActualmente) {
   guardarPlantillaOptimista_(mutar, accion, [PLANTILLA_ESTADO.dia, nombreRuta], activoActualmente ? 'PDF ESPECIAL desactivado' : 'PDF ESPECIAL activado');
 }
 
+/** Activa/desactiva la opción «Facturar» de una ruta desde "Rutas y tiendas".
+ *  No borra nada: las facturaciones ya enviadas se quedan guardadas. */
+function toggleFacturarRutaPlantilla_(nombreRuta, activoActualmente) {
+  const accion = activoActualmente ? 'desactivarFacturarRuta' : 'activarFacturarRuta';
+  const mutar = function () {
+    const s = PLANTILLA_ESTADO.secciones.find(function (s) { return s.nombre === nombreRuta; });
+    if (s) s.tieneFacturar = !activoActualmente;
+  };
+  guardarPlantillaOptimista_(mutar, accion, [PLANTILLA_ESTADO.dia, nombreRuta], activoActualmente ? 'Facturar desactivado' : 'Facturar activado');
+}
+
 /** Bloquea o desbloquea la casilla 60/PTA/CART de una tienda concreta,
  *  desde "Rutas y tiendas" (equivale a escribir/borrar "NO" a mano en la
  *  Sheet). Al bloquear se pide confirmación, porque sobrescribe cualquier
  *  valor que hubiera en esa celda (por ejemplo un conteo ya metido hoy). */
 function toggleBloqueoCampoTiendaPlantilla_(row, campo, activoActualmente) {
   row = Number(row);
-  const etiquetas = { c60: '60', pta: 'PTA', cart: 'CART.' };
+  const etiquetas = { c60: '60', pta: 'PTA', cart: 'CART.', sobrestock60: 'sobrestock 60', sobrestockPta: 'sobrestock PTA', sobrestockCart: 'sobrestock CART.' };
   const etiqueta = etiquetas[campo] || campo;
-  const claveBloqueo = campo === 'c60' ? 'bloqueo60' : (campo === 'pta' ? 'bloqueoPta' : 'bloqueoCart');
+  const claveBloqueo = CLAVE_BLOQUEO_PLANTILLA_[campo];
   const mutar = function () {
     const info = buscarTiendaPlantilla_(row);
     if (info) info.tienda[claveBloqueo] = !activoActualmente;
@@ -1320,7 +1796,8 @@ function toggleBloqueoCampoTiendaPlantilla_(row, campo, activoActualmente) {
     'Bloquear ' + etiqueta,
     'Esta tienda quedará marcada como "NO" en ' + etiqueta + ' (no debería recibir palets ahí ese día de la semana). Si esa casilla ya tenía algo escrito, se sobrescribirá. ¿Seguro?',
     function () { guardarPlantillaOptimista_(mutar, 'bloquearCampoTiendaPlantilla', [PLANTILLA_ESTADO.dia, row, campo], 'Bloqueado'); },
-    true
+    true,
+    'Bloquear'
   );
 }
 
@@ -1409,6 +1886,26 @@ function abrirModalEditarTiendaPlantilla_(row) {
     guardarPlantillaOptimista_(mutar, 'editarTiendaPlantilla', [PLANTILLA_ESTADO.dia, row, nombre, limite], 'Guardado');
   };
   setTimeout(function () { if (usaLimitePropio) inputLim.focus(); }, 50);
+}
+
+/** Conteo especial: repetir una tienda en su MISMA ruta (otra vuelta del
+ *  camión). Se crea otra fila de la tienda al final de la ruta, con sus
+ *  propias casillas; sale marcada como «Repetida» y se coloca arrastrándola. */
+function repetirTiendaPlantilla_(row, nombre) {
+  abrirConfirmPuntualPlantilla_(
+    'Repetir tienda en esta ruta',
+    '<p><b>' + escapeHtml(nombre || '') + '</b> saldrá otra vez en esta misma ruta, solo este día.</p>' +
+    '<p>Se añade al final de la ruta, con sus propias casillas. Luego puedes arrastrarla a su sitio.</p>',
+    'Repetir',
+    function () {
+      llamarApi_('repetirTiendaPlantilla', [PLANTILLA_ESTADO.dia, row])
+        .then(function (res) {
+          mostrarToast((nombre || 'Tienda') + ' repetida (' + ((res && res.vuelta) || 2) + 'ª vez en esta ruta)');
+          cargarPlantilla_({ silencioso: true });
+        })
+        .catch(mostrarErrorServidor);
+    }
+  );
 }
 
 function confirmarEliminarTiendaPlantilla_(row) {
@@ -1573,33 +2070,54 @@ function mostrarModalMoverTiendaPlantilla_(row, nombreTienda, seccionActual, des
   };
 }
 
-/** Tras elegir la agrupación destino, comprueba (igual que al eliminar) si
- *  esta misma tienda (misma clave interna) aparece también en otros días.
- *  Si es así, ofrece moverla de golpe en todos esos días también, en vez
- *  de mover solo la fila de hoy. */
+/** Tras elegir la agrupación destino, se mira qué pasaría en los OTROS
+ *  días donde está esta misma tienda (misma clave interna). Si no está en
+ *  ningún otro día, se mueve solo aquí sin preguntar; si no, se abre la
+ *  ventana para elegir en qué días moverla (y crear la agrupación en los
+ *  días que no la tengan). */
 function prepararMoverTiendaPlantilla_(row, destino) {
-  llamarApi_('otrasAparicionesTiendaPlantilla', [PLANTILLA_ESTADO.dia, row])
-    .then(function (resultado) {
-      const dias = (resultado && resultado.dias) || [];
+  llamarApi_('simularMoverTiendaAgrupacionDias', [PLANTILLA_ESTADO.dia, row, destino])
+    .then(function (sim) {
+      const dias = (sim && sim.dias) || [];
       if (!dias.length) {
         moverTiendaAgrupacionPlantilla_(row, destino);
         return;
       }
-      mostrarModalMoverTiendaVariosDias_(row, destino, dias);
+      mostrarModalMoverTiendaVariosDias_(row, destino, sim);
     })
     .catch(mostrarErrorServidor);
 }
 
-/** Modal con 3 opciones cuando la tienda que se va a mover también
- *  aparece en otros días: cancelar, mover solo el día actual, o mover de
- *  golpe en todos los días donde aparezca (a la agrupación con el mismo
- *  nombre elegido; si algún día no tiene una agrupación con ese nombre,
- *  esa aparición se deja tal cual, no se fuerza ni se pierde). */
-function mostrarModalMoverTiendaVariosDias_(row, destino, dias) {
-  document.getElementById('modal-box').classList.remove('ancho');
-  document.getElementById('modal-box').classList.remove('usuario-form');
-  document.getElementById('modal-box').classList.add('medio');
-  document.getElementById('modal-box').classList.remove('peligro');
+/** Nombre de la agrupación sin el paréntesis de ubicación/hora. */
+function nombreCortoRutaPlantilla_(nombre) {
+  return String(nombre || '').replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** Ventana «Esta tienda aparece en más días»: un renglón por cada otro día
+ *  donde está la tienda.
+ *   - ok: casilla marcada (se mueve también ese día).
+ *   - falta: ese día no existe la agrupación destino; casilla aparte, sin
+ *     marcar, para crearla ahí y mover la tienda.
+ *   - igual / duplicada / ambigua: en gris, no se toca (ambigua: ese día
+ *     la agencia sale varias veces y ninguna salida encaja). */
+function mostrarModalMoverTiendaVariosDias_(row, destino, sim) {
+  const dia = PLANTILLA_ESTADO.dia;
+  const tienda = (sim && sim.tienda) || '';
+  const otros = (sim && sim.dias) || [];
+  const info = buscarTiendaPlantilla_(Number(row));
+  const origen = info ? info.seccion.nombre : '';
+  // Si se mueve entre dos salidas de la misma agencia, el nombre corto sería
+  // el mismo en los dos lados: entonces se enseñan los nombres completos.
+  const mismaAgencia = !!origen && nombreCortoRutaPlantilla_(origen) === nombreCortoRutaPlantilla_(destino);
+  const corto = function (n) { return mismaAgencia ? String(n || '') : nombreCortoRutaPlantilla_(n); };
+  const destinoCorto = corto(destino);
+  const mover = new Set(otros.filter(function (d) { return d.estado === 'ok'; }).map(function (d) { return d.dia; }));
+  const crear = new Set();
+  const hayFalta = otros.some(function (d) { return d.estado === 'falta'; });
+
+  const box = document.getElementById('modal-box');
+  box.classList.remove('ancho', 'usuario-form', 'peligro');
+  box.classList.add('medio');
   document.getElementById('modal-title').style.display = '';
   document.getElementById('modal-title').textContent = 'Esta tienda aparece en más días';
   document.getElementById('modal-text').style.display = 'none';
@@ -1608,20 +2126,100 @@ function mostrarModalMoverTiendaVariosDias_(row, destino, dias) {
   const custom = document.getElementById('modal-custom');
   custom.style.display = 'block';
   custom.innerHTML =
-    '<p style="font-size:12.5px;color:var(--ink-soft);margin:0 0 10px;">Esta misma tienda también está en: <b>' +
-      dias.map(escapeHtml).join(', ') +
-      '</b>. Si mueves solo aquí, en esos otros días seguirá saliendo por su agrupación de siempre. Usa "Mover en todos" para llevarla también a "' +
-      escapeHtml(destino) + '" en los días donde exista una agrupación con ese mismo nombre (si algún día no la tiene, se deja como está ahí).</p>';
+    '<p class="modal-campo-ayuda" style="margin:0 0 10px;font-size:13.5px;">Has movido <b>' + escapeHtml(tienda) + '</b>' +
+      (origen ? ' de <b>' + escapeHtml(corto(origen)) + '</b>' : '') +
+      ' a <b>' + escapeHtml(destinoCorto) + '</b> en ' + escapeHtml(dia) + '. ¿La muevo también en los demás días?</p>' +
+    '<div class="plantilla-dias-destino">' +
+      otros.map(function (d) {
+        const diaHtml = '<b>' + escapeHtml(d.dia) + '</b>';
+        if (d.estado === 'ok') {
+          return '<label class="plantilla-dia-destino">' +
+            '<input type="checkbox" data-dia-mover="' + escapeAttr(d.dia) + '" checked>' + diaHtml +
+            '<span class="det">' + escapeHtml(corto(d.actual)) + ' → ' + escapeHtml(mismaAgencia ? (d.destino || destino) : destinoCorto) + '</span>' +
+          '</label>';
+        }
+        if (d.estado === 'falta') {
+          return '<div class="plantilla-dia-destino falta">' +
+            '<span class="plantilla-dia-destino-av">!</span>' + diaHtml +
+            '<span class="det">' + escapeHtml(destinoCorto) + ' no está creada ese día</span>' +
+            '<label class="plantilla-dia-destino-crear"><input type="checkbox" data-dia-crear="' + escapeAttr(d.dia) + '">' +
+              'Crearla en ' + escapeHtml(d.dia) + ' y mover la tienda</label>' +
+          '</div>';
+        }
+        const esIgual = d.estado === 'igual';
+        const motivo = esIgual
+          ? 'ya está en ' + escapeHtml(mismaAgencia ? (d.destino || destino) : destinoCorto)
+          : d.estado === 'ambigua'
+            ? escapeHtml(nombreCortoRutaPlantilla_(destino)) + ' sale varias veces ese día: muévela a mano en ' + escapeHtml(d.dia)
+            : escapeHtml(destinoCorto) + ' ya tiene una tienda con ese número: no se toca';
+        return '<div class="plantilla-dia-destino deshabilitado">' +
+          (esIgual ? '<span class="plantilla-dia-destino-ok">✓</span>' : '<span class="plantilla-dia-destino-av">!</span>') +
+          diaHtml + '<span class="det">' + motivo + '</span></div>';
+      }).join('') +
+    '</div>' +
+    (hayFalta
+      ? '<p class="plantilla-dias-nota">Si se crea, se pone igual que en ' + escapeHtml(dia) + ' (ubicación, hora y casillas PESO, C.EXPRESS…), en el mismo sitio (debajo de la misma ruta que aquí), con esta tienda dentro. Grupos de palets y notas de carga no se copian.</p>'
+      : '');
+
+  custom.querySelectorAll('[data-dia-mover]').forEach(function (chk) {
+    chk.onchange = function () {
+      const d = chk.getAttribute('data-dia-mover');
+      if (chk.checked) mover.add(d); else mover.delete(d);
+      pintarBotones();
+    };
+  });
+  custom.querySelectorAll('[data-dia-crear]').forEach(function (chk) {
+    chk.onchange = function () {
+      const d = chk.getAttribute('data-dia-crear');
+      if (chk.checked) crear.add(d); else crear.delete(d);
+      pintarBotones();
+    };
+  });
 
   const actions = document.getElementById('modal-actions');
-  actions.innerHTML =
-    '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
-    '<button class="modal-confirm" id="modal-mover-aqui-btn">Mover solo aquí</button>' +
-    '<button class="modal-confirm" id="modal-mover-todos-btn">Mover en todos (' + (dias.length + 1) + ' días)</button>';
+  function pintarBotones() {
+    const n = mover.size + crear.size;
+    actions.innerHTML =
+      '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
+      '<button class="modal-cancel" id="modal-mover-aqui-btn">Solo ' + escapeHtml(dia) + '</button>' +
+      (n ? '<button class="modal-confirm" id="modal-mover-todos-btn">Mover en ' + escapeHtml(dia) + ' + ' + n + ' día' + (n === 1 ? '' : 's') + '</button>' : '');
+    document.getElementById('modal-cancel-btn').onclick = cerrarModal;
+    document.getElementById('modal-mover-aqui-btn').onclick = function () { cerrarModal(); moverTiendaAgrupacionPlantilla_(row, destino); };
+    const btnTodos = document.getElementById('modal-mover-todos-btn');
+    if (btnTodos) {
+      btnTodos.onclick = function () {
+        cerrarModal();
+        moverTiendaAgrupacionPlantillaDias_(row, destino, Array.from(mover).concat(Array.from(crear)), Array.from(crear));
+      };
+    }
+  }
+  pintarBotones();
   document.getElementById('modal-overlay').style.display = 'flex';
-  document.getElementById('modal-cancel-btn').onclick = cerrarModal;
-  document.getElementById('modal-mover-aqui-btn').onclick = function () { cerrarModal(); moverTiendaAgrupacionPlantilla_(row, destino); };
-  document.getElementById('modal-mover-todos-btn').onclick = function () { cerrarModal(); moverTiendaAgrupacionPlantillaTodosDias_(row, destino); };
+}
+
+/** Mueve la tienda aquí y en los días elegidos, creando antes la
+ *  agrupación en los días de "crear". */
+function moverTiendaAgrupacionPlantillaDias_(row, destino, dias, crear) {
+  mostrarModalCargando('Moviendo la tienda…');
+  llamarApi_('moverTiendaAgrupacionPlantillaDias', [PLANTILLA_ESTADO.dia, row, destino, dias, crear])
+    .then(function (res) {
+      cerrarModal();
+      const movidas = (res && res.movidas) || 0;
+      const creadas = (res && res.creadas) || 0;
+      const omitidas = (res && res.omitidas) || 0;
+      mostrarToast(
+        'Tienda movida a "' + nombreCortoRutaPlantilla_(destino) + '"' +
+        (movidas ? ' (también en ' + movidas + ' día' + (movidas === 1 ? '' : 's') + ' más)' : '') +
+        (creadas ? '. Agrupación creada en ' + creadas + ' día' + (creadas === 1 ? '' : 's') : '') +
+        (omitidas ? '. ' + omitidas + ' sin cambios' : '')
+      );
+      cargarPlantilla_({ silencioso: true });
+    })
+    .catch(function (err) {
+      cerrarModal();
+      mostrarErrorServidor(err);
+      cargarPlantilla_({ silencioso: true });
+    });
 }
 
 /** Mueve la tienda SOLO en el día que se está viendo ahora mismo. Como
@@ -1898,6 +2496,91 @@ function mostrarModalColocarOtrosDias_(row, rowDebajo, sim, otros) {
   pintar();
   pintarBotones();
   document.getElementById('modal-overlay').style.display = 'flex';
+}
+
+/* ---------------- MOVER UNA RUTA DE GOLPE ----------------
+ * Botón «Mover» de la cabecera de cada ruta: arriba del todo, abajo del
+ * todo o justo debajo de otra ruta del mismo día, sin tener que ir
+ * pulsando la flechita una y otra vez. Solo en el día que se está viendo. */
+function abrirModalColocarRutaPlantilla_(nombreRuta) {
+  const dia = PLANTILLA_ESTADO.dia;
+  const nombres = PLANTILLA_ESTADO.secciones.map(function (s) { return s.nombre; });
+  const pos = nombres.indexOf(nombreRuta);
+  if (pos === -1) return;
+  const total = nombres.length;
+  const otras = nombres.filter(function (n) { return n !== nombreRuta; });
+  const corto = nombreCortoRutaPlantilla_;
+
+  const box = document.getElementById('modal-box');
+  box.classList.remove('ancho', 'usuario-form', 'peligro');
+  box.classList.add('medio');
+  document.getElementById('modal-title').style.display = '';
+  document.getElementById('modal-title').textContent = 'Mover ' + corto(nombreRuta);
+  document.getElementById('modal-text').style.display = 'none';
+  document.getElementById('modal-textarea').style.display = 'none';
+
+  const icoArriba = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14M12 20V9M7 13l5-5 5 5"/></svg>';
+  const icoAbajo = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20h14M12 4v11M7 11l5 5 5-5"/></svg>';
+  const icoDebajo = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M8 14l4 4 4-4M12 10v8"/></svg>';
+
+  const custom = document.getElementById('modal-custom');
+  custom.style.display = 'block';
+  custom.innerHTML =
+    '<p class="colocar-ruta-pos">Ahora es la <b>' + (pos + 1) + 'ª de ' + total + '</b> en ' + escapeHtml(dia) + '.</p>' +
+    '<div class="colocar-ruta-opciones">' +
+      '<button type="button" class="colocar-ruta-op" data-colocar-donde="arriba"' + (pos === 0 ? ' disabled' : '') + '>' +
+        '<span class="ico">' + icoArriba + '</span><span>Arriba del todo<span class="sub">' +
+        (pos === 0 ? 'Ya es la primera' : 'Pasa a ser la 1ª, encima de ' + escapeHtml(corto(nombres[0]))) + '</span></span></button>' +
+      '<button type="button" class="colocar-ruta-op" data-colocar-donde="abajo"' + (pos === total - 1 ? ' disabled' : '') + '>' +
+        '<span class="ico">' + icoAbajo + '</span><span>Abajo del todo<span class="sub">' +
+        (pos === total - 1 ? 'Ya es la última' : 'Pasa a ser la ' + total + 'ª, debajo de ' + escapeHtml(corto(nombres[total - 1]))) + '</span></span></button>' +
+      '<div class="colocar-ruta-op debajo">' +
+        '<span class="ico">' + icoDebajo + '</span><span>Justo debajo de</span>' +
+        '<select id="colocar-ruta-debajo">' +
+          '<option value="">Elige una ruta…</option>' +
+          otras.map(function (n) { return '<option value="' + escapeAttr(n) + '">' + escapeHtml(n) + '</option>'; }).join('') +
+        '</select>' +
+      '</div>' +
+    '</div>';
+
+  const select = document.getElementById('colocar-ruta-debajo');
+  const actions = document.getElementById('modal-actions');
+  function pintarBotones() {
+    const elegida = select.value;
+    // Sin elegir, o si la elegida es la que ya tiene encima (no cambiaría
+    // nada), el botón va apagado.
+    const apagado = !elegida || (pos > 0 && elegida === nombres[pos - 1]);
+    actions.innerHTML =
+      '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
+      (elegida
+        ? '<button class="modal-confirm" id="modal-confirm-btn"' + (apagado ? ' disabled' : '') + '>Mover debajo de ' + escapeHtml(corto(elegida)) + '</button>'
+        : '');
+    document.getElementById('modal-cancel-btn').onclick = cerrarModal;
+    const btn = document.getElementById('modal-confirm-btn');
+    if (btn) btn.onclick = function () { colocarRutaPlantilla_(nombreRuta, 'debajo', select.value); };
+  }
+  select.addEventListener('change', pintarBotones);
+  select.addEventListener('input', pintarBotones);
+  custom.querySelectorAll('[data-colocar-donde]').forEach(function (b) {
+    b.onclick = function () { colocarRutaPlantilla_(nombreRuta, b.getAttribute('data-colocar-donde'), null); };
+  });
+  pintarBotones();
+  document.getElementById('modal-overlay').style.display = 'flex';
+}
+
+function colocarRutaPlantilla_(nombreRuta, donde, debajoDe) {
+  cerrarModal();
+  llamarApi_('colocarRutaPlantilla', [PLANTILLA_ESTADO.dia, nombreRuta, donde, debajoDe])
+    .then(function () {
+      mostrarToast('Ruta movida');
+      cargarPlantilla_({ silencioso: true });
+      // Que se vea dónde ha quedado.
+      setTimeout(function () {
+        const el = document.querySelector('.plantilla-ruta[data-ruta-nombre="' + cssEscapeAtributo(nombreRuta) + '"]');
+        if (el && typeof desplazarHasta_ === 'function') desplazarHasta_(el, 'center');
+      }, 700);
+    })
+    .catch(mostrarErrorServidor);
 }
 
 function moverRutaPlantilla_(nombreRuta, direccion) {
@@ -2189,7 +2872,14 @@ function abrirModalGruposLimitePlantilla_(nombreRuta) {
   // en el propio cambio puntual).
   const puntualesRuta = (PLANTILLA_ESTADO.puntuales || []).filter(function (p) { return p.destino === nombreRuta; });
   puntualesRuta.forEach(function (p) {
-    if (p.grupoId && (p.grupoId in indicePorId)) grupos[indicePorId[p.grupoId]].puntuales.push(p.id);
+    if (!p.grupoId) return;
+    // Grupo con solo tiendas puntuales (ninguna tienda de la ruta): se
+    // monta con los datos del propio grupo que vienen en el cambio puntual.
+    if (!(p.grupoId in indicePorId)) {
+      indicePorId[p.grupoId] = grupos.length;
+      grupos.push({ texto: p.grupoTexto || '', limite: p.grupoLimite != null ? String(p.grupoLimite) : '', tipo: p.grupoTipo || '', rows: [], puntuales: [] });
+    }
+    grupos[indicePorId[p.grupoId]].puntuales.push(p.id);
   });
   function puntualPorId(id) { return puntualesRuta.find(function (p) { return p.id === id; }); }
   function nombrePuntual(p) { return quitarCodigoTienda(quitarMarcadorNombre(p.tienda)); }
@@ -2361,6 +3051,10 @@ function abrirModalGruposLimitePlantilla_(nombreRuta) {
   }
 
   function pintar() {
+    // La lista de grupos tiene su propio scroll: se guarda dónde estaba
+    // para que no salte arriba al repintar (añadir/quitar una tienda...).
+    const listaPrevia = custom.querySelector('.grupos2-lista');
+    const scrollPrevio = listaPrevia ? listaPrevia.scrollTop : 0;
     const enGrupo = new Set();
     grupos.forEach(function (g) { g.rows.forEach(function (r) { enGrupo.add(r); }); });
     const sinGrupo = seccion.tiendas.filter(function (t) { return !enGrupo.has(t.row); });
@@ -2376,7 +3070,7 @@ function abrirModalGruposLimitePlantilla_(nombreRuta) {
         '<div class="grupos2-card' + (idx === activo ? ' activo' : '') + '" data-grupo-card="' + idx + '">' +
           '<div class="grupos2-card-cab">' +
             '<span class="grupos2-radio" title="Grupo al que se añaden las tiendas"></span>' +
-            '<input type="text" class="grupos2-texto" data-grupo-texto="' + idx + '" value="' + escapeAttr(g.texto) + '" placeholder="Texto del grupo (ej: TOTAL LISBOA)">' +
+            '<input type="text" class="grupos2-texto" data-grupo-texto="' + idx + '" value="' + escapeAttr(g.texto) + '" placeholder="Texto del grupo (opcional)">' +
             '<input type="text" class="grupos2-limite" inputmode="numeric" data-grupo-limite="' + idx + '" value="' + escapeAttr(g.limite) + '" placeholder="Sin límite" title="Límite de palets del grupo">' +
             '<label class="grupos2-tipo" title="Solo suma y muestra el total, sin avisar aunque se pase">' +
               '<input type="checkbox" data-grupo-tipo="' + idx + '"' + (g.tipo === 'total' ? ' checked' : '') + '>Solo informativo' +
@@ -2430,6 +3124,8 @@ function abrirModalGruposLimitePlantilla_(nombreRuta) {
       '</div>';
 
     marcarActivo(activo);
+    const listaNueva = custom.querySelector('.grupos2-lista');
+    if (listaNueva) listaNueva.scrollTop = scrollPrevio;
 
     custom.querySelectorAll('[data-grupo-card]').forEach(function (card) {
       card.addEventListener('mousedown', function () { marcarActivo(Number(card.getAttribute('data-grupo-card'))); });
@@ -2498,6 +3194,8 @@ function abrirModalGruposLimitePlantilla_(nombreRuta) {
         setTimeout(function () {
           const inputs = custom.querySelectorAll('[data-grupo-texto]');
           const ultimo = inputs[inputs.length - 1];
+          const lista = custom.querySelector('.grupos2-lista');
+          if (lista) lista.scrollTop = lista.scrollHeight;
           if (ultimo) ultimo.focus();
         }, 30);
       };
@@ -2511,54 +3209,26 @@ function abrirModalGruposLimitePlantilla_(nombreRuta) {
     '<button class="modal-confirm" id="modal-confirm-btn">Guardar</button>';
   document.getElementById('modal-cancel-btn').onclick = cerrarModal;
   document.getElementById('modal-confirm-btn').onclick = function () {
-    for (let i = 0; i < grupos.length; i++) {
-      if ((grupos[i].rows.length > 0 || grupos[i].puntuales.length > 0) && !grupos[i].texto.trim()) {
-        mostrarToast('Ponle un texto al grupo ' + (i + 1) + ' antes de guardar', true);
-        return;
-      }
-      if (!grupos[i].rows.length && grupos[i].puntuales.length) {
-        mostrarToast('El grupo "' + grupos[i].texto.trim() + '" necesita al menos una tienda de la ruta, no solo puntuales', true);
-        return;
-      }
-    }
-    // Al guardar, el backend borra y vuelve a crear los grupos de la ruta
-    // (cambian sus ids), así que luego hay que volver a apuntar cada tienda
-    // puntual a su grupo: se localiza el grupo nuevo por una de sus tiendas.
-    const puntualesTrasGuardar = puntualesRuta.map(function (p) {
-      const g = grupos.find(function (x) { return x.rows.length && x.puntuales.indexOf(p.id) !== -1; });
-      const ancla = g ? seccion.tiendas.find(function (t) { return t.row === g.rows[0]; }) : null;
-      return { id: p.id, tiendaAncla: ancla ? ancla.nombre : null, antes: p.grupoId || null };
-    });
+    // El texto del grupo no es obligatorio: si se deja vacío se guarda
+    // como «GRUPO 1», «GRUPO 2»… (según su posición en la ventana).
+    // Las tiendas puntuales (cambios puntuales del conteo especial) van
+    // dentro de cada grupo ("excepciones") y el servidor las coloca en el
+    // mismo momento, así que un grupo puede tener solo tiendas puntuales.
     const payload = grupos
-      .filter(function (g) { return g.rows.length > 0; })
-      .map(function (g) {
+      .filter(function (g) { return g.rows.length > 0 || g.puntuales.length > 0; })
+      .map(function (g, i) {
         return {
-          texto: g.texto.trim(),
+          texto: textoGrupoPaletsOPorDefecto_(g.texto, i),
           limite: g.limite ? Number(g.limite) : null,
           tipo: g.tipo || null,
-          rows: g.rows
+          rows: g.rows,
+          excepciones: g.puntuales
         };
       });
     const dias = diasACopiar();
     const diaActual = PLANTILLA_ESTADO.dia;
     cerrarModal();
     llamarApi_('establecerGruposLimiteRuta', [diaActual, nombreRuta, payload])
-      .then(function () {
-        if (!puntualesTrasGuardar.length) return null;
-        return llamarApi_('getPlantillaDia', [diaActual]).then(function (datos) {
-          const sec = ((datos && datos.secciones) || []).find(function (x) { return x.nombre === nombreRuta; });
-          let cadena = Promise.resolve();
-          puntualesTrasGuardar.forEach(function (pt) {
-            const t = (sec && pt.tiendaAncla) ? sec.tiendas.find(function (x) { return x.nombre === pt.tiendaAncla; }) : null;
-            const nuevo = t ? (t.notaGrupoId || null) : null;
-            if (!nuevo && !pt.antes) return; // sigue sin grupo
-            cadena = cadena.then(function () { return llamarApi_('asignarGrupoCambioPuntual', [pt.id, nuevo]); });
-          });
-          return cadena;
-        }).catch(function (err) {
-          mostrarToast('Grupos guardados, pero no se pudo colocar alguna tienda puntual: ' + ((err && err.message) || 'error'), true);
-        });
-      })
       .then(function () {
         if (!dias.length) return null;
         // Se copia lo que ACABA de guardarse en este día (el backend lo lee
@@ -2594,6 +3264,18 @@ function abrirModalGruposLimitePlantilla_(nombreRuta) {
  *  tienda de la plantilla con su clave de Configuración tiendas. */
 function claveComparableTienda_(nombre) {
   return String(nombre || '').replace(/\s*[*^]\s*$/, '').trim().toUpperCase().replace(/\s+/g, ' ').trim();
+}
+
+/** Texto de una opción del desplegable "Grupo de palets": como varios
+ *  grupos pueden llamarse igual (p. ej. "CARGA EN GAITE"), se añaden el
+ *  límite y las tiendas que ya tiene, para saber cuál es cada uno.
+ *  g: { texto, limite, nombres: [...] } */
+function textoOpcionGrupoPalets_(g) {
+  const nombres = (g.nombres || []).map(function (n) { return quitarCodigoTienda(quitarMarcadorNombre(n)); });
+  const max = 4;
+  const lista = nombres.slice(0, max).join(', ') + (nombres.length > max ? ' y ' + (nombres.length - max) + ' más' : '');
+  const lim = (g.limite != null && g.limite !== '') ? g.limite + ' palets' : 'sin límite';
+  return (g.texto || 'Grupo') + ' · ' + lim + (lista ? ' — ' + lista : '');
 }
 
 function abrirModalAnadirTiendaPlantilla_(nombreRuta) {
@@ -2678,10 +3360,11 @@ function pintarModalAnadirTiendaPlantilla_(nombreRuta, otrosDias, tiendasConfig)
     seccionActual.tiendas.forEach(function (t) {
       if (!t.notaGrupoId) return;
       if (!vistos[t.notaGrupoId]) {
-        vistos[t.notaGrupoId] = { row: t.row, texto: t.nota || 'Grupo', n: 0 };
+        vistos[t.notaGrupoId] = { row: t.row, texto: t.nota || 'Grupo', limite: t.notaLimite, n: 0, nombres: [] };
         gruposActuales.push(vistos[t.notaGrupoId]);
       }
       vistos[t.notaGrupoId].n++;
+      vistos[t.notaGrupoId].nombres.push(t.nombre);
     });
   }
 
@@ -2742,7 +3425,7 @@ function pintarModalAnadirTiendaPlantilla_(nombreRuta, otrosDias, tiendasConfig)
             '<select id="modal-plantilla-grupo">' +
               '<option value="">Sin grupo</option>' +
               gruposActuales.map(function (g) {
-                return '<option value="' + g.row + '">' + escapeHtml(g.texto) + ' (' + g.n + ' tiendas)</option>';
+                return '<option value="' + g.row + '">' + escapeHtml(textoOpcionGrupoPalets_(g)) + '</option>';
               }).join('') +
             '</select>' +
           '</div>' +
@@ -3093,6 +3776,12 @@ function abrirModalGrupoPuntualPlantilla_(puntualId) {
     vistos[t.notaGrupoId] = true;
     grupos.push({ id: t.notaGrupoId, texto: t.nota || 'Grupo', tipo: t.notaGrupoTipo, limite: t.notaLimite });
   });
+  // También los grupos que solo tienen tiendas puntuales.
+  (PLANTILLA_ESTADO.puntuales || []).forEach(function (x) {
+    if (x.destino !== p.destino || !x.grupoId || vistos[x.grupoId]) return;
+    vistos[x.grupoId] = true;
+    grupos.push({ id: x.grupoId, texto: x.grupoTexto || 'Grupo', tipo: x.grupoTipo, limite: x.grupoLimite });
+  });
 
   document.getElementById('modal-box').classList.remove('ancho');
   document.getElementById('modal-box').classList.remove('medio');
@@ -3143,6 +3832,167 @@ function abrirModalGrupoPuntualPlantilla_(puntualId) {
         mostrarErrorServidor(err);
       });
   };
+}
+
+/** Texto con el que se guarda un grupo de palets: el que se haya escrito
+ *  o, si se deja vacío, «GRUPO n» (n = su posición, empezando en 1). */
+function textoGrupoPaletsOPorDefecto_(texto, indice) {
+  const t = String(texto || '').trim();
+  return t || ('GRUPO ' + (indice + 1));
+}
+
+/* ---------- Doble salida (conteo especial): casillas especiales ----------
+ * En una tienda que entra por doble salida, sus casillas especiales
+ * (PESO, C.EXPRESS, VIERNES, DOMINGO, SOBRESTOCK 60/PTA/CART.) pueden ir
+ * en esta agrupación, en la de siempre o bloqueadas ese día. Mismo
+ * criterio que «Cambio puntual» de Bloqueos y cambios: el sobrestock de
+ * una nave sigue a su nave, y solo se elige si la nave sale por las dos. */
+const EXTRAS_DOBLE_PLANTILLA_ = [
+  { clave: 'viernes', etiqueta: 'VIERNES', corta: 'VIERNES', flag: 'tieneViernes' },
+  { clave: 'domingo', etiqueta: 'DOMINGO', corta: 'DOMINGO', flag: 'tieneCasillaDomingo' },
+  { clave: 'peso', etiqueta: 'PESO', corta: 'PESO', flag: 'tienePeso' },
+  { clave: 'cexpress', etiqueta: 'C.EXPRESS', corta: 'C.EXPRESS', flag: 'tieneCExpress' },
+  { clave: 'sobrestock_60', etiqueta: 'SOBRESTOCK 60', corta: 'SOBR. 60', flag: 'tieneSobrestock', nave: 'c60' },
+  { clave: 'sobrestock_pta', etiqueta: 'SOBRESTOCK PTA', corta: 'SOBR. PTA', flag: 'tieneSobrestock', nave: 'pta' },
+  { clave: 'sobrestock_cart', etiqueta: 'SOBRESTOCK CART.', corta: 'SOBR. CART.', flag: 'tieneSobrestock', nave: 'cart' }
+];
+
+/** Casillas especiales de la agrupación de siempre de una doble salida,
+ *  con dónde van: 'destino' | 'origen' | 'bloqueado' (fija = no se elige). */
+function extrasDoblePuntualPlantilla_(p, elegidos) {
+  const secOrigen = PLANTILLA_ESTADO.secciones.find(function (x) { return x.nombre === p.origen; });
+  if (!secOrigen) return [];
+  const campos = p.camposDestino || [];
+  const compartidos = p.camposCompartidos || [];
+  const guardados = elegidos || p.camposExtra || {};
+  return EXTRAS_DOBLE_PLANTILLA_.filter(function (x) { return !!secOrigen[x.flag]; }).map(function (x) {
+    let valor = guardados[x.clave] || 'origen';
+    let fija = false;
+    if (x.nave) {
+      if (campos.indexOf(x.nave) === -1) { valor = 'origen'; fija = true; }
+      else if (compartidos.indexOf(x.nave) === -1) { valor = 'destino'; fija = true; }
+    }
+    return { clave: x.clave, etiqueta: x.etiqueta, corta: x.corta, nave: x.nave, valor: valor, fija: fija };
+  });
+}
+
+/** Botones de la fila «DOBLE»: verde = se mete aquí; gris = en la de
+ *  siempre; rojo con candado = bloqueado ese día. Al pulsar se elige. */
+function extrasDoblePuntualPlantillaHtml_(p) {
+  const lista = extrasDoblePuntualPlantilla_(p);
+  if (!lista.length) return '';
+  const aqui = parsearNombreAgrupacion(p.destino).titulo;
+  const siempre = parsearNombreAgrupacion(p.origen).titulo;
+  const candado = '<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  return '<div class="plantilla-tienda-bloqueos plantilla-extras-doble">' +
+    lista.map(function (x) {
+      const clase = x.valor === 'destino' ? '' : (x.valor === 'bloqueado' ? ' activo' : ' en-origen');
+      const titulo = x.etiqueta + ': ' + (x.valor === 'destino'
+        ? 'se mete aquí, en ' + aqui
+        : x.valor === 'bloqueado' ? 'bloqueado este día (sale "NO" en las dos)' : 'se mete en ' + siempre + ' (aquí sale "NO")') +
+        (puedeEditarPlantilla_() ? '. Pulsa para cambiarlo' : '');
+      return '<button type="button" class="plantilla-tienda-bloqueo' + clase + '" data-extras-puntual="' + escapeAttr(p.id) + '" title="' + escapeAttr(titulo) + '"' + (puedeEditarPlantilla_() ? '' : ' disabled') + '>' +
+        (x.valor === 'bloqueado' ? candado : '') + escapeHtml(x.corta) + '</button>';
+    }).join('') +
+  '</div>';
+}
+
+function abrirModalExtrasDoblePlantilla_(puntualId) {
+  const p = (PLANTILLA_ESTADO.puntuales || []).find(function (x) { return x.id === puntualId; });
+  if (!p || !puedeEditarPlantilla_()) return;
+  const elegidos = Object.assign({}, p.camposExtra || {});
+  const aqui = parsearNombreAgrupacion(p.destino).titulo;
+  const siempre = parsearNombreAgrupacion(p.origen).titulo;
+  const bAqui = nombreCortoExtraPlantilla_(aqui, siempre);
+  const bSiempre = nombreCortoExtraPlantilla_(siempre, aqui);
+  // Otras dobles que vienen de la misma agrupación a esta misma ruta.
+  const hermanas = (PLANTILLA_ESTADO.puntuales || []).filter(function (x) {
+    return x.id !== p.id && x.modo === 'doble' && x.destino === p.destino && x.origen === p.origen;
+  });
+
+  const box = document.getElementById('modal-box');
+  ['ancho', 'medio', 'peligro', 'usuario-form', 'anadir-tienda-modal'].forEach(function (c) { box.classList.remove(c); });
+  document.getElementById('modal-title').style.display = '';
+  document.getElementById('modal-title').textContent = 'Casillas especiales — ' + p.tienda;
+  document.getElementById('modal-text').style.display = 'none';
+  document.getElementById('modal-textarea').style.display = 'none';
+  const custom = document.getElementById('modal-custom');
+  custom.style.display = 'block';
+
+  function pintar() {
+    const lista = extrasDoblePuntualPlantilla_(p, elegidos);
+    const elegibles = lista.filter(function (x) { return !x.fija; });
+    const fijas = lista.filter(function (x) { return x.fija; });
+    const textoFijas = function (valor, nombre) {
+      const l = fijas.filter(function (x) { return x.valor === valor; });
+      return l.length ? escapeHtml(l.map(function (x) { return x.corta.replace('SOBR. ', ''); }).join(', ')) + ' → <b>' + escapeHtml(nombre) + '</b>' : '';
+    };
+    const partesFijas = [textoFijas('destino', aqui), textoFijas('origen', siempre)].filter(Boolean);
+    const marcadoTodas = document.getElementById('modal-extras-todas');
+    const todas = marcadoTodas ? marcadoTodas.checked : hermanas.length > 0;
+    custom.innerHTML =
+      '<p class="plantilla-extras-ayuda">Solo este día. La tienda sale por <b>' + escapeHtml(aqui) + '</b> y por <b>' + escapeHtml(siempre) +
+        '</b>: elige en cuál se mete cada casilla (en la otra sale "NO").</p>' +
+      '<div class="gestor-extras plantilla-extras-modal">' +
+        (partesFijas.length
+          ? '<div class="gestor-extras-fijas" title="El sobrestock de cada nave va con la agrupación por la que sale esa nave"><span>SOBRESTOCK</span> ' + partesFijas.join(' · ') + '</div>'
+          : '') +
+        elegibles.map(function (x) {
+          const pill = function (valor, texto) {
+            return '<button type="button" class="gestor-tipo-pill gestor-extra-pill' + (valor === 'bloqueado' ? ' bloq' : '') +
+              (x.valor === valor ? ' activa' : '') + '" data-extra="' + x.clave + '" data-valor="' + valor + '">' + escapeHtml(texto) + '</button>';
+          };
+          return '<div class="gestor-extra-fila">' +
+            '<div class="gestor-extra-nombre" title="' + escapeAttr(x.etiqueta) + '">' + escapeHtml(x.corta) +
+              (x.nave ? '<small>nave en las dos</small>' : '') + '</div>' +
+            pill('destino', 'En ' + bAqui) + pill('origen', 'En ' + bSiempre) + pill('bloqueado', 'Bloqueado') +
+          '</div>';
+        }).join('') +
+      '</div>' +
+      (hermanas.length
+        ? '<label class="plantilla-extras-todas"><input type="checkbox" id="modal-extras-todas"' + (todas ? ' checked' : '') + '> ' +
+            'Aplicar también a las otras ' + hermanas.length + ' tienda' + (hermanas.length === 1 ? '' : 's') + ' que entran por doble salida desde <b>' + escapeHtml(siempre) + '</b></label>'
+        : '');
+    custom.querySelectorAll('[data-extra]').forEach(function (b) {
+      b.onclick = function () { elegidos[b.getAttribute('data-extra')] = b.getAttribute('data-valor'); pintar(); };
+    });
+  }
+  pintar();
+
+  const actions = document.getElementById('modal-actions');
+  actions.innerHTML =
+    '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
+    '<button class="modal-confirm" id="modal-confirm-btn">Guardar</button>';
+  document.getElementById('modal-overlay').style.display = 'flex';
+  document.getElementById('modal-cancel-btn').onclick = cerrarModal;
+  document.getElementById('modal-confirm-btn').onclick = function () {
+    const payload = {};
+    extrasDoblePuntualPlantilla_(p, elegidos).forEach(function (x) {
+      if (!x.fija && (x.valor === 'destino' || x.valor === 'bloqueado')) payload[x.clave] = x.valor;
+    });
+    const chk = document.getElementById('modal-extras-todas');
+    const ids = [p.id].concat(chk && chk.checked ? hermanas.map(function (x) { return x.id; }) : []);
+    const btn = document.getElementById('modal-confirm-btn');
+    btn.disabled = true; btn.textContent = 'Guardando…';
+    llamarApi_('setExtrasDobleExcepciones', [ids, payload])
+      .then(function () {
+        cerrarModal();
+        mostrarToast(ids.length > 1 ? 'Casillas especiales guardadas en ' + ids.length + ' tiendas' : 'Casillas especiales guardadas');
+        cargarPlantilla_({ silencioso: true });
+      })
+      .catch(function (err) {
+        btn.disabled = false; btn.textContent = 'Guardar';
+        mostrarErrorServidor(err);
+      });
+  };
+}
+
+/** Nombre corto para los botones («En SEYLOTRANS»): la primera palabra,
+ *  salvo que las dos agrupaciones empiecen igual. */
+function nombreCortoExtraPlantilla_(nombre, otro) {
+  const a = String(nombre || '').split(' ')[0];
+  const b = String(otro || '').split(' ')[0];
+  return a && a !== b ? a : nombre;
 }
 
 /** Modal de confirmación pequeño que se abre centrado ENCIMA del modal que
@@ -3219,24 +4069,11 @@ function dividirNombreRutaPlantilla_(nombreCompleto) {
  *  lápiz de la agrupación (Ubicación y hora de carga). */
 const UBICACIONES_CARGA_ = ['GAITE', 'PTA', 'CARTAMA', 'AMBAS NAVES', 'NAVE RIO', 'ALBINONI'];
 
-function abrirModalEditarRutaPlantilla_(nombreActual) {
-  const partes = dividirNombreRutaPlantilla_(nombreActual);
-
-  document.getElementById('modal-box').classList.remove('ancho');
-  document.getElementById('modal-box').classList.remove('medio');
-  document.getElementById('modal-box').classList.remove('peligro');
-  document.getElementById('modal-box').classList.remove('usuario-form');
-  document.getElementById('modal-title').style.display = '';
-  // Título en dos líneas: qué se modifica y, debajo, la agrupación.
-  document.getElementById('modal-title').innerHTML =
-    'Modificación ubicación y hora carga' +
-    '<span class="modal-titulo-sub">' + escapeHtml(partes.nombre) + '</span>';
-  document.getElementById('modal-text').style.display = 'none';
-  document.getElementById('modal-textarea').style.display = 'none';
-
+/** Campos de la ventana de ubicación y hora de carga de una ruta. */
+function formEditarRutaHtml_(partes) {
   // Ubicación: desplegable con las naves de carga. Si la ruta tiene ahora
-  // otra cosa (p. ej. "AMBAS NAVES" o "GAITE Y PTA MADRUGADA"), sale
-  // también, marcada como "(actual)", para no perderla al guardar.
+  // otra cosa (p. ej. "GAITE Y PTA MADRUGADA"), sale también, marcada como
+  // "(actual)", para no perderla al guardar.
   const ubicActual = String(partes.ubicacion || '').trim().toUpperCase();
   const naves = UBICACIONES_CARGA_.slice();
   const opcionesUbic = (ubicActual && naves.indexOf(ubicActual) === -1
@@ -3245,22 +4082,16 @@ function abrirModalEditarRutaPlantilla_(nombreActual) {
     naves.map(function (n) {
       return '<option value="' + escapeAttr(n) + '"' + (n === ubicActual ? ' selected' : '') + '>' + escapeHtml(n) + '</option>';
     }).join('');
-
-  // Hora: selector de hora. Con una franja ("14:00 - 19:00") se rellena
-  // también el "hasta". Si ahora pone algo que no es una hora (NOCHE,
-  // "-"...), los selectores salen vacíos y, si no se elige ninguna hora,
-  // se deja lo que había.
+  // Hora: con una franja ("14:00 - 19:00") se rellena también el "hasta".
+  // Si ahora pone algo que no es una hora (NOCHE, "-"...), los selectores
+  // salen vacíos y, si no se elige ninguna hora, se deja lo que había.
   const horaTxt = String(partes.hora || '').trim();
   const mRango = horaTxt.match(/^(\d{1,2}:\d{2})(?:\s*-\s*(\d{1,2}:\d{2}))?$/);
   const pad = function (h) { return h ? (h.length === 4 ? '0' + h : h) : ''; };
   const desde = mRango ? pad(mRango[1]) : '';
   const hasta = mRango && mRango[2] ? pad(mRango[2]) : '';
   const horaNoEsHora = horaTxt && horaTxt !== '-' && !mRango;
-
-  const custom = document.getElementById('modal-custom');
-  custom.style.display = 'block';
-  custom.innerHTML =
-    '<div class="modal-campo">' +
+  return '<div class="modal-campo">' +
       '<label for="modal-ruta-ubicacion">Ubicación de carga</label>' +
       '<select id="modal-ruta-ubicacion">' +
         (ubicActual ? '' : '<option value="" selected>Selecciona…</option>') +
@@ -3278,7 +4109,54 @@ function abrirModalEditarRutaPlantilla_(nombreActual) {
         (horaNoEsHora ? ' Ahora pone «' + escapeHtml(horaTxt) + '»: si no eliges hora, se deja así.' : '') +
       '</span>' +
     '</div>';
+}
 
+/** Lee la ventana y devuelve el nombre completo "NOMBRE (UBICACION HORA)",
+ *  o null si falta algo (y pone el foco en ese campo). El nombre de la
+ *  agrupación se reenvía siempre igual (partes.nombre). */
+function leerFormEditarRuta_(partes) {
+  const inputUbicacion = document.getElementById('modal-ruta-ubicacion');
+  const inputHora = document.getElementById('modal-ruta-hora');
+  const inputHasta = document.getElementById('modal-ruta-hora-hasta');
+  const ubicacion = inputUbicacion.value.trim();
+  if (!ubicacion) { inputUbicacion.focus(); return null; }
+  // El selector da "08:00"; se guarda como "8:00", igual que el resto.
+  const sinCero = function (h) { return String(h || '').trim().replace(/^0(\d:)/, '$1'); };
+  const h1 = sinCero(inputHora.value);
+  const h2 = sinCero(inputHasta.value);
+  if (h2 && !h1) { inputHora.focus(); return null; }
+  const horaTxt = String(partes.hora || '').trim();
+  const horaNoEsHora = horaTxt && horaTxt !== '-' && !/^(\d{1,2}:\d{2})(?:\s*-\s*(\d{1,2}:\d{2}))?$/.test(horaTxt);
+  let hora = h1 ? (h2 ? h1 + ' - ' + h2 : h1) : '';
+  if (!hora && horaNoEsHora) hora = horaTxt;
+  // Mismo formato que "Añadir ruta nueva"; sin hora: "NOMBRE (UBICACION)".
+  return partes.nombre + ' (' + ubicacion + (hora ? ' ' + hora : '') + ')';
+}
+
+/** Guarda el nuevo nombre completo de la ruta (ubicación / hora). */
+function guardarNombreRutaPlantilla_(nombreActual, nombreCompleto, onError) {
+  if (nombreCompleto === nombreActual) return;
+  const mutar = function () {
+    const s = PLANTILLA_ESTADO.secciones.find(function (s) { return s.nombre === nombreActual; });
+    if (s) s.nombre = nombreCompleto;
+  };
+  guardarPlantillaOptimista_(mutar, 'editarNombreRutaPlantilla', [PLANTILLA_ESTADO.dia, nombreActual, nombreCompleto], 'Ruta actualizada',
+    null, function () { if (onError) onError(); return false; });
+}
+
+function abrirModalEditarRutaPlantilla_(nombreActual) {
+  const partes = dividirNombreRutaPlantilla_(nombreActual);
+  ['ancho', 'medio', 'peligro', 'usuario-form'].forEach(function (c) { document.getElementById('modal-box').classList.remove(c); });
+  document.getElementById('modal-title').style.display = '';
+  // Título en dos líneas: qué se modifica y, debajo, la agrupación.
+  document.getElementById('modal-title').innerHTML =
+    'Modificación ubicación y hora carga' +
+    '<span class="modal-titulo-sub">' + escapeHtml(partes.nombre) + '</span>';
+  document.getElementById('modal-text').style.display = 'none';
+  document.getElementById('modal-textarea').style.display = 'none';
+  const custom = document.getElementById('modal-custom');
+  custom.style.display = 'block';
+  custom.innerHTML = formEditarRutaHtml_(partes);
   const actions = document.getElementById('modal-actions');
   actions.innerHTML =
     '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
@@ -3286,51 +4164,319 @@ function abrirModalEditarRutaPlantilla_(nombreActual) {
   document.getElementById('modal-overlay').style.display = 'flex';
   document.getElementById('modal-cancel-btn').onclick = cerrarModal;
   document.getElementById('modal-confirm-btn').onclick = function () {
-    const inputUbicacion = document.getElementById('modal-ruta-ubicacion');
-    const inputHora = document.getElementById('modal-ruta-hora');
-    const inputHasta = document.getElementById('modal-ruta-hora-hasta');
-    const ubicacion = inputUbicacion.value.trim();
-    if (!ubicacion) { inputUbicacion.focus(); return; }
-    // El selector da "08:00"; se guarda como "8:00", igual que el resto
-    // de rutas (p. ej. "GAITE 8:00").
-    const sinCero = function (h) { return String(h || '').trim().replace(/^0(\d:)/, '$1'); };
-    const h1 = sinCero(inputHora.value);
-    const h2 = sinCero(inputHasta.value);
-    if (h2 && !h1) { inputHora.focus(); return; }
-    let hora = h1 ? (h2 ? h1 + ' - ' + h2 : h1) : '';
-    if (!hora && horaNoEsHora) hora = horaTxt;
-
-    // Mismo formato que "Añadir ruta nueva": "NOMBRE (UBICACION HORA)",
-    // o "NOMBRE (UBICACION)" si no hay hora (hay rutas reales sin una hora
-    // fija, p.ej. "CBL MALAGA (AMBAS NAVES)"). El nombre de la agrupación
-    // se reenvía siempre igual (partes.nombre).
-    const nombreCompleto = partes.nombre + ' (' + ubicacion + (hora ? ' ' + hora : '') + ')';
+    const nombreCompleto = leerFormEditarRuta_(partes);
+    if (!nombreCompleto) return;
     cerrarModal();
-    if (nombreCompleto === nombreActual) return;
-    const mutar = function () {
-      const s = PLANTILLA_ESTADO.secciones.find(function (s) { return s.nombre === nombreActual; });
-      if (s) s.nombre = nombreCompleto;
-    };
-    guardarPlantillaOptimista_(mutar, 'editarNombreRutaPlantilla', [PLANTILLA_ESTADO.dia, nombreActual, nombreCompleto], 'Ruta actualizada');
+    guardarNombreRutaPlantilla_(nombreActual, nombreCompleto);
   };
   setTimeout(function () { document.getElementById('modal-ruta-ubicacion').focus(); }, 50);
 }
 
+/* Casillas de una ruta que se pueden activar/quitar desde «Rutas detalladas».
+ * borra: al quitarla se borran los valores ya guardados de esa casilla. */
+const CASILLAS_RUTA_EDITAR_ = [
+  { flag: 'tienePeso', txt: 'PESO', on: 'activarPesoRuta', off: 'desactivarPesoRuta', borra: true },
+  { flag: 'tieneCExpress', txt: 'C.EXPRESS', on: 'activarCExpressRuta', off: 'desactivarCExpressRuta', borra: true },
+  { flag: 'tieneSobrestock', txt: 'SOBRESTOCK', on: 'activarSobrestockRuta', off: 'desactivarSobrestockRuta', borra: true },
+  { flag: 'tieneViernes', txt: 'VIERNES', on: 'activarViernesRuta', off: 'desactivarViernesRuta', borra: true, clase: 'chip-viernes' },
+  { flag: 'tieneCasillaDomingo', txt: 'DOMINGO', on: 'activarDomingoRuta', off: 'desactivarDomingoRuta', borra: true, clase: 'chip-domingo' },
+  { flag: 'tienePdfEspecial', txt: 'PDF ESPECIAL', on: 'activarPdfEspecial', off: 'desactivarPdfEspecial' },
+  { flag: 'tieneFacturar', txt: 'FACTURAR', on: 'activarFacturarRuta', off: 'desactivarFacturarRuta' }
+];
+
+/** La misma ventana, pero ENCIMA de otra que se queda abierta y
+ *  desenfocada detrás (se usa desde «Rutas detalladas»), y además con las
+ *  casillas de la ruta (PESO, C.EXPRESS, SOBRESTOCK…) para activarlas o
+ *  quitarlas. Todo se aplica al pulsar Guardar.
+ *  alGuardar: se llama al terminar de guardar (bien o mal). */
+function abrirEditarRutaEncima_(nombreActual, alGuardar) {
+  const partes = dividirNombreRutaPlantilla_(nombreActual);
+  const sec = (PLANTILLA_ESTADO.secciones || []).find(function (x) { return x.nombre === nombreActual; }) || {};
+  const marcadas = {};
+  CASILLAS_RUTA_EDITAR_.forEach(function (c) { marcadas[c.flag] = !!sec[c.flag]; });
+  const check = '<svg class="chk" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+
+  const previa = document.getElementById('modal-encima');
+  if (previa) previa.remove();
+  const capa = document.createElement('div');
+  capa.id = 'modal-encima';
+  capa.className = 'modal-encima-overlay';
+  capa.innerHTML =
+    '<div class="modal-box modal-encima-box" role="dialog" aria-modal="true">' +
+      '<button type="button" class="modal-cerrar-x modal-encima-x" title="Cerrar" aria-label="Cerrar">' +
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
+      '</button>' +
+      '<h3>Modificar ruta' +
+        '<span class="modal-titulo-sub">' + escapeHtml(partes.nombre) + '</span></h3>' +
+      '<div class="modal-encima-cuerpo">' + formEditarRutaHtml_(partes) +
+        '<div class="modal-campo">' +
+          '<label>Casillas de esta ruta</label>' +
+          '<div class="rd-chips" id="rd-chips"></div>' +
+          '<div class="rd-chips-aviso" id="rd-chips-aviso" hidden></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="modal-actions">' +
+        '<button class="modal-cancel" data-encima="cancelar">Cancelar</button>' +
+        '<button class="modal-confirm" data-encima="guardar">Guardar</button>' +
+      '</div>' +
+    '</div>';
+  document.body.appendChild(capa);
+  document.body.classList.add('modal-encima-abierto');
+
+  function pintarChips() {
+    capa.querySelector('#rd-chips').innerHTML = CASILLAS_RUTA_EDITAR_.map(function (c) {
+      const on = marcadas[c.flag];
+      return '<button type="button" class="plantilla-chip ' + (c.clase || 'chip-azul') + (on ? ' activo' : '') + '" data-rd-chip="' + c.flag + '">' +
+        (on ? check : '') + c.txt + '</button>';
+    }).join('');
+    capa.querySelectorAll('[data-rd-chip]').forEach(function (b) {
+      b.onclick = function () { const f = b.getAttribute('data-rd-chip'); marcadas[f] = !marcadas[f]; pintarChips(); };
+    });
+    const quitadas = CASILLAS_RUTA_EDITAR_.filter(function (c) { return c.borra && sec[c.flag] && !marcadas[c.flag]; });
+    const aviso = capa.querySelector('#rd-chips-aviso');
+    aviso.hidden = !quitadas.length;
+    aviso.textContent = quitadas.length
+      ? 'Al quitar ' + quitadas.map(function (c) { return c.txt; }).join(', ') + ' se borrarán los valores ya guardados de ' +
+        (quitadas.length === 1 ? 'esa casilla' : 'esas casillas') + ' en esta ruta.'
+      : '';
+  }
+  pintarChips();
+
+  function cerrar() {
+    capa.remove();
+    document.body.classList.remove('modal-encima-abierto');
+    document.removeEventListener('keydown', alTeclado, true);
+  }
+  function alTeclado(e) {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(); }
+  }
+  document.addEventListener('keydown', alTeclado, true);
+  // Pulsar fuera no la cierra (para no perder lo escrito sin querer).
+  capa.querySelector('.modal-encima-x').onclick = cerrar;
+  capa.querySelector('[data-encima="cancelar"]').onclick = cerrar;
+  capa.querySelector('[data-encima="guardar"]').onclick = function () {
+    const nombreCompleto = leerFormEditarRuta_(partes);
+    if (!nombreCompleto) return;
+    const cambiosCasillas = CASILLAS_RUTA_EDITAR_.filter(function (c) { return !!sec[c.flag] !== marcadas[c.flag]; });
+    const cambiaNombre = nombreCompleto !== nombreActual;
+    if (!cambiaNombre && !cambiosCasillas.length) { cerrar(); return; }
+    const btn = capa.querySelector('[data-encima="guardar"]');
+    btn.disabled = true;
+    btn.textContent = 'Guardando…';
+    const dia = PLANTILLA_ESTADO.dia;
+    // Primero las casillas (con el nombre de ahora) y después la ubicación /
+    // hora, una detrás de otra para que el servidor siempre encuentre la ruta.
+    let cadena = Promise.resolve();
+    cambiosCasillas.forEach(function (c) {
+      cadena = cadena.then(function () { return llamarApi_(marcadas[c.flag] ? c.on : c.off, [dia, nombreActual]); });
+    });
+    if (cambiaNombre) cadena = cadena.then(function () { return llamarApi_('editarNombreRutaPlantilla', [dia, nombreActual, nombreCompleto]); });
+    cadena
+      .then(function () {
+        cerrar();
+        mostrarToast('Ruta actualizada');
+        CASILLAS_RUTA_EDITAR_.forEach(function (c) { sec[c.flag] = marcadas[c.flag]; });
+        if (cambiaNombre) sec.nombre = nombreCompleto;
+        pintarPlantilla_();
+        if (alGuardar) alGuardar();
+        cargarPlantilla_({ silencioso: true });
+      })
+      .catch(function (err) {
+        cerrar();
+        mostrarErrorServidor(err);
+        // Lo que sí se guardara antes del fallo, que se vea bien.
+        cargarPlantilla_({ silencioso: true });
+        setTimeout(function () { if (alGuardar) alGuardar(); }, 800);
+      });
+  };
+  setTimeout(function () { const u = document.getElementById('modal-ruta-ubicacion'); if (u) u.focus(); }, 50);
+}
+
 function confirmarEliminarRutaPlantilla_(nombreRuta) {
+  // Antes de preguntar, se mira si la agrupación ya tiene palets contados
+  // (de hoy en adelante y sin enviar). Si los tiene, hay que decidir qué
+  // hacer con ellos: si no, la agrupación seguiría saliendo en el conteo
+  // diario aunque ya no esté en "Rutas y tiendas".
+  const textoBase = '¿Seguro que quieres eliminar la ruta "' + nombreRuta + '" y TODAS sus tiendas de ' + PLANTILLA_ESTADO.dia + '? Esta acción no se puede deshacer.';
+  llamarApi_('getConteosEliminarRuta', [PLANTILLA_ESTADO.dia, nombreRuta])
+    .then(function (pendientes) {
+      pendientes = pendientes || [];
+      if (!pendientes.length) {
+        appConfirmDeslizando({
+          titulo: 'Eliminar ruta completa',
+          texto: textoBase,
+          textoBarra: 'Desliza para eliminar la ruta',
+          onConfirmar: function () { eliminarRutaPlantilla_(nombreRuta); }
+        });
+        return;
+      }
+      confirmarEliminarRutaConConteos_(nombreRuta, textoBase, pendientes);
+    })
+    .catch(mostrarErrorServidor);
+}
+
+/** Ventana de eliminar cuando la agrupación ya tiene palets contados:
+ *  lista lo contado y hay que elegir "Pasar los palets" (a la agrupación
+ *  donde está esa tienda ese día; si no está en ninguna, quedan en espera)
+ *  o "Borrar los palets". Cancelar = no eliminar todavía. */
+function confirmarEliminarRutaConConteos_(nombreRuta, textoBase, pendientes) {
+  const hayDestino = pendientes.some(function (p) { return !!p.destino; });
+  const sinDestino = pendientes.some(function (p) { return !p.destino; });
+  const fechas = {};
+  pendientes.forEach(function (p) { fechas[p.fecha] = true; });
+  const variasFechas = Object.keys(fechas).length > 1 || !especialPlantilla_(PLANTILLA_ESTADO.dia);
+
   appConfirmDeslizando({
     titulo: 'Eliminar ruta completa',
-    texto: '¿Seguro que quieres eliminar la ruta "' + nombreRuta + '" y TODAS sus tiendas de ' + PLANTILLA_ESTADO.dia + '? Esta acción no se puede deshacer.',
+    texto: textoBase,
     textoBarra: 'Desliza para eliminar la ruta',
-    onConfirmar: function () { eliminarRutaPlantilla_(nombreRuta); }
+    opciones: [
+      { valor: 'mover', etiqueta: hayDestino ? 'Pasar los palets' : 'Dejar los palets en espera' },
+      { valor: 'borrar', etiqueta: 'Borrar los palets' }
+    ],
+    onConfirmar: function (elegida) { eliminarRutaPlantilla_(nombreRuta, elegida); }
   });
+
+  const filas = pendientes.map(function (p) {
+    return '<li>' +
+      '<div class="elim-conteos-fila">' +
+        '<span class="elim-conteos-tienda">' + escapeHtml(p.tienda) +
+          (variasFechas ? ' <span class="elim-conteos-fecha">' + escapeHtml(formatearFechaCorta(p.fecha)) + '</span>' : '') +
+        '</span>' +
+        '<span class="elim-conteos-valores">' + escapeHtml(p.valores) + '</span>' +
+      '</div>' +
+      '<div class="elim-conteos-destino">' +
+        (p.destino
+          ? 'Se pasarían a ' + escapeHtml(p.destino)
+          : 'No está en otra agrupación ese día: quedarían en espera') +
+      '</div>' +
+    '</li>';
+  }).join('');
+
+  const custom = document.getElementById('modal-custom');
+  custom.insertAdjacentHTML('afterbegin',
+    '<div class="elim-conteos-aviso">' +
+      '<div class="elim-conteos-titulo">' +
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>' +
+        'Esta agrupación ya tiene palets contados' +
+      '</div>' +
+      '<ul class="elim-conteos-lista">' + filas + '</ul>' +
+      (sinDestino && hayDestino
+        ? '<div class="elim-conteos-nota">Los que quedan en espera se pueden recuperar aquí cuando metas la tienda en otra agrupación de ese día.</div>'
+        : '') +
+      (!hayDestino
+        ? '<div class="elim-conteos-nota">Cuando metas la tienda en otra agrupación de ese día, aquí te saldrá la opción de pasarle los palets.</div>'
+        : '') +
+    '</div>' +
+    '<div class="elim-conteos-pregunta">¿Qué hacemos con esos palets?</div>');
 }
-function eliminarRutaPlantilla_(nombreRuta) {
+
+function eliminarRutaPlantilla_(nombreRuta, conteos) {
   // Borra un bloque de filas completo (título + notas + tiendas); se pide
   // la plantilla otra vez, en modo "silencioso" (sin loader ni salto de
   // scroll) para que no se sienta como una recarga completa.
-  llamarApi_('eliminarRutaPlantilla', [PLANTILLA_ESTADO.dia, nombreRuta])
-    .then(function () { mostrarToast('Ruta eliminada'); cargarPlantilla_({ silencioso: true }); })
+  llamarApi_('eliminarRutaPlantilla', [PLANTILLA_ESTADO.dia, nombreRuta, conteos || null])
+    .then(function (res) {
+      res = res || {};
+      const partes = [];
+      if (res.movidas) partes.push(res.movidas + (res.movidas === 1 ? ' tienda con palets pasada' : ' tiendas con palets pasadas') + ' a su otra agrupación');
+      if (res.enEspera) partes.push(res.enEspera + (res.enEspera === 1 ? ' en espera' : ' en espera'));
+      if (res.borradas) partes.push('palets borrados de ' + res.borradas + (res.borradas === 1 ? ' tienda' : ' tiendas'));
+      mostrarToast('Ruta eliminada' + (partes.length ? ' · ' + partes.join(' · ') : ''));
+      if (res.conflictos && res.conflictos.length) avisoChoquePaletsPlantilla_(res.conflictos);
+      cargarPlantilla_({ silencioso: true });
+    })
     .catch(mostrarErrorServidor);
+}
+
+/** Aviso (con "Entendido") cuando al pasar palets la tienda de destino ya
+ *  tenía otro número en esa casilla: se ha dejado el del destino. */
+function avisoChoquePaletsPlantilla_(conflictos) {
+  const box = document.getElementById('modal-box');
+  box.classList.remove('ancho', 'usuario-form', 'peligro', 'gestor-obs');
+  box.classList.add('medio');
+  document.getElementById('modal-title').style.display = '';
+  document.getElementById('modal-title').textContent = 'Revisa estos palets';
+  document.getElementById('modal-text').textContent = 'En estas tiendas la agrupación de destino ya tenía otro número en la misma casilla. Se ha dejado el que ya tenía; si no es correcto, cámbialo en el conteo diario.';
+  document.getElementById('modal-text').style.display = 'block';
+  document.getElementById('modal-textarea').style.display = 'none';
+  const custom = document.getElementById('modal-custom');
+  custom.style.display = 'block';
+  custom.innerHTML = '<ul class="elim-conteos-lista elim-conteos-choques">' +
+    conflictos.map(function (c) { return '<li>' + escapeHtml(c) + '</li>'; }).join('') + '</ul>';
+  const actions = document.getElementById('modal-actions');
+  actions.innerHTML = '<button class="modal-confirm" id="modal-confirm-btn">Entendido</button>';
+  document.getElementById('modal-overlay').style.display = 'flex';
+  document.getElementById('modal-confirm-btn').onclick = cerrarModal;
+}
+
+/** Franja con los palets que se quedaron "en espera" al eliminar una
+ *  agrupación (la tienda no estaba en otra agrupación ese día). Si la
+ *  tienda ya está en otra agrupación, se ofrece pasárselos. */
+function avisoConteosEnEsperaHtml_() {
+  const lista = PLANTILLA_ESTADO.enEspera || [];
+  if (!lista.length) return '';
+  const puede = puedeEditarPlantilla_();
+  const conDestino = lista.filter(function (e) { return !!e.destino; });
+  const filas = lista.map(function (e) {
+    return '<li>' +
+      '<b>' + escapeHtml(e.tienda) + '</b> · ' + escapeHtml(formatearFechaCorta(e.fecha)) + ' · ' + escapeHtml(e.valores) +
+      ' <span class="espera-origen">(de ' + escapeHtml(e.rutaOrigen || '?') + ')</span>' +
+      (e.destino
+        ? ' → <span class="espera-destino">' + escapeHtml(e.destino) + '</span>'
+        : ' <span class="espera-sin">· la tienda no está en ninguna agrupación ese día</span>') +
+    '</li>';
+  }).join('');
+  return '<div class="plantilla-aviso-espera">' +
+    '<div class="plantilla-aviso-espera-titulo">' +
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>' +
+      'Palets en espera' +
+    '</div>' +
+    '<div class="plantilla-aviso-espera-texto">Son de una agrupación que se eliminó y no salen en el conteo diario hasta que se pasen a otra agrupación.</div>' +
+    '<ul>' + filas + '</ul>' +
+    (puede
+      ? '<div class="plantilla-aviso-espera-acciones">' +
+          (conDestino.length
+            ? '<button type="button" class="espera-pasar" id="btn-espera-pasar">Pasar ' + (conDestino.length === 1 ? 'los palets' : 'los palets de las ' + conDestino.length + ' tiendas') + '</button>'
+            : '') +
+          '<button type="button" class="espera-descartar" id="btn-espera-descartar">Descartar</button>' +
+        '</div>'
+      : '') +
+  '</div>';
+}
+
+function engancharAvisoConteosEnEspera_() {
+  const lista = PLANTILLA_ESTADO.enEspera || [];
+  const btnPasar = document.getElementById('btn-espera-pasar');
+  if (btnPasar) {
+    btnPasar.onclick = function () {
+      const ids = lista.filter(function (e) { return !!e.destino; }).map(function (e) { return e.id; });
+      btnPasar.disabled = true;
+      llamarApi_('recuperarConteosEnEspera', [ids])
+        .then(function (res) {
+          res = res || {};
+          mostrarToast(res.recuperadas ? 'Palets pasados a su agrupación' : 'No se ha podido pasar ningún palet', !res.recuperadas);
+          if (res.conflictos && res.conflictos.length) avisoChoquePaletsPlantilla_(res.conflictos);
+          cargarPlantilla_({ silencioso: true });
+        })
+        .catch(function (err) { btnPasar.disabled = false; mostrarErrorServidor(err); });
+    };
+  }
+  const btnDescartar = document.getElementById('btn-espera-descartar');
+  if (btnDescartar) {
+    btnDescartar.onclick = function () {
+      appConfirmDeslizando({
+        titulo: 'Descartar palets en espera',
+        texto: 'Se borran los palets en espera de este día (' + lista.length + (lista.length === 1 ? ' tienda' : ' tiendas') + '). Habrá que volver a contarlos si hacen falta.',
+        textoBarra: 'Desliza para descartar',
+        onConfirmar: function () {
+          llamarApi_('descartarConteosEnEspera', [lista.map(function (e) { return e.id; })])
+            .then(function () { mostrarToast('Palets en espera descartados'); cargarPlantilla_({ silencioso: true }); })
+            .catch(mostrarErrorServidor);
+        }
+      });
+    };
+  }
 }
 
 /** Misma normalización que la función SQL "_clave_agrupacion" del backend:
@@ -3347,7 +4493,21 @@ function claveAgrupacionJs_(nombre) {
   return s;
 }
 
-/** "Añadir ruta nueva" ya NO deja escribir el nombre de la ruta a mano:
+/** Ubicación de carga de una ruta sin la hora: "X (AMBAS NAVES 10:00 - 11:30)"
+ *  -> "AMBAS NAVES". Igual que _ubicacion_ruta en Supabase. */
+function ubicacionSinHoraRuta_(nombre) {
+  const u = parsearNombreAgrupacion(nombre).ubicacion || '';
+  return u.toUpperCase().replace(/\d{1,2}[:.]\d{2}|-/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/** También se puede elegir una agrupación que ya sale ese día: se crea
+ *  otra salida de la misma agencia (justo debajo y con sus mismas casillas)
+ *  y se le pueden pasar tiendas de la que ya hay (anadir_salida_plantilla en
+ *  Supabase). En un día normal (LUNES..DOMINGO) tiene que cargar en otra
+ *  ubicación; en un conteo especial basta otra ubicación u otra hora. Las
+ *  tiendas no se duplican: las marcadas pasan de una salida a la otra.
+ *
+ *  "Añadir ruta nueva" ya NO deja escribir el nombre de la ruta a mano:
  *  solo se puede elegir entre las agrupaciones ya dadas de alta en
  *  "Configuración agencias" (Config_Agrupaciones) que todavía no se estén
  *  usando como ruta en este día -- igual que renombrar/crear una tienda
@@ -3384,12 +4544,16 @@ function anadirRutaPlantilla_() {
       // Puede que el modal se haya cerrado mientras llegaba la respuesta.
       if (document.getElementById('modal-overlay').style.display === 'none') return;
 
-      const clavesUsadasHoy = {};
+      // Agrupaciones que ya salen este día (clave -> sus salidas). También
+      // se ofrecen: se crea OTRA salida de la misma agencia y se le pueden
+      // pasar tiendas (día normal: otra ubicación; especial: otra ubicación u hora).
+      const esEspecial = !!especialPlantilla_(PLANTILLA_ESTADO.dia);
+      const salidasHoy = {};
       PLANTILLA_ESTADO.secciones.forEach(function (s) {
-        clavesUsadasHoy[claveAgrupacionJs_(s.nombre)] = true;
+        const k = claveAgrupacionJs_(s.nombre);
+        (salidasHoy[k] = salidasHoy[k] || []).push(s);
       });
       const disponibles = (todas || [])
-        .filter(function (it) { return !clavesUsadasHoy[claveAgrupacionJs_(it.agrupacion)]; })
         .sort(function (a, b) { return a.agrupacion.localeCompare(b.agrupacion, 'es'); });
 
       if (!disponibles.length) {
@@ -3399,6 +4563,10 @@ function anadirRutaPlantilla_() {
         return;
       }
 
+      const ubicacionesDe = function (lista) {
+        return lista.map(function (s) { return parsearNombreAgrupacion(s.nombre).ubicacion || 'sin ubicación'; }).join(', ');
+      };
+
       custom.innerHTML =
         '<div class="modal-dia-aviso">Se creará en <strong>' + escapeHtml(PLANTILLA_ESTADO.dia || '') + '</strong></div>' +
         '<div class="modal-campo">' +
@@ -3406,51 +4574,157 @@ function anadirRutaPlantilla_() {
           '<select id="modal-ruta-agrupacion">' +
             '<option value="">Selecciona…</option>' +
             disponibles.map(function (it) {
-              return '<option value="' + escapeAttr(it.agrupacion) + '">' + escapeHtml(it.agrupacion) + '</option>';
+              const ya = salidasHoy[claveAgrupacionJs_(it.agrupacion)];
+              return '<option value="' + escapeAttr(it.agrupacion) + '">' + escapeHtml(it.agrupacion) +
+                (ya ? ' — ya está este día (' + escapeHtml(ubicacionesDe(ya)) + ')' : '') + '</option>';
             }).join('') +
           '</select>' +
           '<span class="modal-campo-ayuda">¿No está en la lista? Créala primero en "Configuración agencias" (botón "Nueva agencia").</span>' +
         '</div>' +
-        '<div class="modal-campo">' +
-          '<label for="modal-ruta-ubicacion">Ubicación de carga</label>' +
-          '<select id="modal-ruta-ubicacion">' +
-            '<option value="">Selecciona…</option>' +
-            // Mismas naves que el lápiz de la agrupación (UBICACIONES_CARGA_).
-            UBICACIONES_CARGA_.map(function (n) {
-              return '<option value="' + escapeAttr(n) + '">' + escapeHtml(n) + '</option>';
-            }).join('') +
-          '</select>' +
+        '<div class="modal-otra-salida-aviso" id="modal-otra-salida-aviso" style="display:none;"></div>' +
+        '<div class="modal-ruta-ubic-hora">' +
+          '<div class="modal-campo">' +
+            '<label for="modal-ruta-ubicacion">Ubicación de carga</label>' +
+            '<select id="modal-ruta-ubicacion">' +
+              '<option value="">Selecciona…</option>' +
+              // Mismas naves que el lápiz de la agrupación (UBICACIONES_CARGA_).
+              UBICACIONES_CARGA_.map(function (n) {
+                return '<option value="' + escapeAttr(n) + '">' + escapeHtml(n) + '</option>';
+              }).join('') +
+            '</select>' +
+          '</div>' +
+          '<div class="modal-campo">' +
+            '<label for="modal-ruta-hora">Hora de carga</label>' +
+            '<input type="time" id="modal-ruta-hora">' +
+          '</div>' +
         '</div>' +
-        '<div class="modal-campo">' +
-          '<label for="modal-ruta-hora">Hora de carga</label>' +
-          '<input type="time" id="modal-ruta-hora">' +
-        '</div>';
+        '<div class="modal-campo" id="modal-otra-salida-tiendas-campo" style="display:none;">' +
+          '<label id="modal-otra-salida-tiendas-label">Tiendas que pasan a la nueva salida</label>' +
+          '<div class="modal-plantilla-lista-tiendas modal-otra-salida-lista" id="modal-otra-salida-tiendas"></div>' +
+          '<span class="modal-campo-ayuda">También puedes crearla vacía y luego pasar las tiendas con «Mover» o arrastrándolas.</span>' +
+        '</div>' +
+        '<div class="modal-otra-salida-resumen" id="modal-otra-salida-resumen" style="display:none;"></div>';
 
+      const selectAgrupacion = document.getElementById('modal-ruta-agrupacion');
+      const inputUbicacion = document.getElementById('modal-ruta-ubicacion');
+      const inputHora = document.getElementById('modal-ruta-hora');
       const btnConfirmar = document.getElementById('modal-confirm-btn');
+      let tiendasSel = [];
+
+      // El campo de hora da "08:00"; se guarda como "8:00", igual que el
+      // resto de rutas ya existentes (p.ej. "GAITE 8:00").
+      const nombreCompletoActual = function () {
+        const hora = inputHora.value.trim().replace(/^0(\d:)/, '$1');
+        if (!selectAgrupacion.value || !inputUbicacion.value.trim() || !hora) return '';
+        return selectAgrupacion.value + ' (' + inputUbicacion.value.trim() + ' ' + hora + ')';
+      };
+
+      // Pinta el aviso, la lista de tiendas y el resumen de "otra salida".
+      function pintarOtraSalida() {
+        const ya = salidasHoy[claveAgrupacionJs_(selectAgrupacion.value)] || null;
+        const aviso = document.getElementById('modal-otra-salida-aviso');
+        const campoTiendas = document.getElementById('modal-otra-salida-tiendas-campo');
+        const resumen = document.getElementById('modal-otra-salida-resumen');
+        document.getElementById('modal-box').classList.toggle('medio', !!ya);
+        btnConfirmar.textContent = ya ? 'Crear salida' : 'Guardar';
+        if (!ya) {
+          Array.prototype.forEach.call(inputUbicacion.options, function (op) { op.disabled = false; });
+          aviso.style.display = 'none';
+          campoTiendas.style.display = 'none';
+          resumen.style.display = 'none';
+          tiendasSel = [];
+          return;
+        }
+        const nombresYa = ya.map(function (s) { return s.nombre; });
+        aviso.style.display = '';
+        if (esEspecial) {
+          aviso.innerHTML = 'Ese día ya sale <b>' + escapeHtml(nombresYa.join(' y ')) + '</b>. Se creará <b>otra salida</b> de la misma agencia, solo para este conteo especial: tiene que cargar en <b>otra ubicación o a otra hora</b>.';
+        } else {
+          const usadas = ya.map(function (s) { return ubicacionSinHoraRuta_(s.nombre); }).filter(Boolean);
+          aviso.innerHTML = 'Ese día ya sale <b>' + escapeHtml(nombresYa.join(' y ')) + '</b>. Se creará <b>otra salida</b> de la misma agencia todos los ' +
+            escapeHtml(PLANTILLA_ESTADO.dia || '') + ': tiene que cargar en <b>otra ubicación</b>' +
+            (usadas.length ? ' (no en ' + escapeHtml(usadas.join(' ni ')) + ')' : '') + '. Las tiendas no se duplican: las que marques pasan a la nueva.';
+        }
+        // En un día normal no se puede elegir una ubicación que ya usa esa agencia.
+        Array.prototype.forEach.call(inputUbicacion.options, function (op) {
+          if (!op.value) return;
+          op.disabled = !esEspecial && ya.some(function (s) { return ubicacionSinHoraRuta_(s.nombre) === op.value.toUpperCase(); });
+        });
+        if (inputUbicacion.selectedOptions[0] && inputUbicacion.selectedOptions[0].disabled) inputUbicacion.value = '';
+
+        // Tiendas de las salidas que ya hay (si hay varias, con su ubicación al lado).
+        const tiendas = [];
+        ya.forEach(function (s) {
+          (s.tiendas || []).forEach(function (t) { tiendas.push({ nombre: t.nombre, de: s.nombre }); });
+        });
+        tiendasSel = tiendasSel.filter(function (n) { return tiendas.some(function (t) { return t.nombre === n; }); });
+        campoTiendas.style.display = tiendas.length ? '' : 'none';
+        document.getElementById('modal-otra-salida-tiendas-label').innerHTML = 'Tiendas que pasan a la nueva salida ' +
+          '<span class="modal-otra-salida-de">(salen de ' + escapeHtml(nombresYa.join(' / ')) + ')</span>';
+        const lista = document.getElementById('modal-otra-salida-tiendas');
+        lista.innerHTML = tiendas.map(function (t) {
+          const marcada = tiendasSel.indexOf(t.nombre) !== -1;
+          return '<button type="button" class="modal-plantilla-tienda-item' + (marcada ? ' activa' : '') + '" data-tienda="' + escapeAttr(t.nombre) + '">' +
+            '<span class="modal-plantilla-tienda-check">' + (marcada ? '✓' : '') + '</span>' +
+            '<span>' + escapeHtml(t.nombre) + '</span>' +
+            (ya.length > 1 ? '<span class="modal-plantilla-tienda-badge en-otra">' + escapeHtml(parsearNombreAgrupacion(t.de).ubicacion || '') + '</span>' : '') +
+          '</button>';
+        }).join('');
+        lista.querySelectorAll('[data-tienda]').forEach(function (btn) {
+          btn.onclick = function () {
+            const n = btn.getAttribute('data-tienda');
+            const i = tiendasSel.indexOf(n);
+            if (i === -1) tiendasSel.push(n); else tiendasSel.splice(i, 1);
+            pintarOtraSalida();
+          };
+        });
+
+        // Resumen: cuántas tiendas le quedan a cada salida.
+        const nuevo = nombreCompletoActual() || (selectAgrupacion.value + ' (nueva salida)');
+        resumen.style.display = '';
+        resumen.innerHTML = 'Quedará: ' + ya.map(function (s) {
+          const quedan = (s.tiendas || []).filter(function (t) { return tiendasSel.indexOf(t.nombre) === -1; }).length;
+          return '<b>' + escapeHtml(s.nombre) + '</b> · ' + quedan + (quedan === 1 ? ' tienda' : ' tiendas');
+        }).join(' &nbsp;|&nbsp; ') + ' &nbsp;|&nbsp; <b>' + escapeHtml(nuevo) + '</b> · ' + tiendasSel.length + (tiendasSel.length === 1 ? ' tienda' : ' tiendas');
+      }
+
+      selectAgrupacion.onchange = pintarOtraSalida;
+      inputUbicacion.onchange = pintarOtraSalida;
+      inputHora.oninput = pintarOtraSalida;
+
       btnConfirmar.disabled = false;
       btnConfirmar.onclick = function () {
-        const selectAgrupacion = document.getElementById('modal-ruta-agrupacion');
-        const inputUbicacion = document.getElementById('modal-ruta-ubicacion');
-        const inputHora = document.getElementById('modal-ruta-hora');
         const nombre = selectAgrupacion.value;
-        const ubicacion = inputUbicacion.value.trim();
-        // El campo de hora da "08:00"; se guarda como "8:00", igual que el
-        // resto de rutas ya existentes (p.ej. "GAITE 8:00").
-        const hora = inputHora.value.trim().replace(/^0(\d:)/, '$1');
         if (!nombre) { selectAgrupacion.focus(); return; }
-        if (!ubicacion) { inputUbicacion.focus(); return; }
-        if (!hora) { inputHora.focus(); return; }
-
-        const nombreCompleto = nombre + ' (' + ubicacion + ' ' + hora + ')';
+        if (!inputUbicacion.value.trim()) { inputUbicacion.focus(); return; }
+        if (!inputHora.value.trim()) { inputHora.focus(); return; }
+        const nombreCompleto = nombreCompletoActual();
+        const ya = salidasHoy[claveAgrupacionJs_(nombre)] || null;
+        if (ya && ya.some(function (s) { return s.nombre === nombreCompleto; })) {
+          mostrarToast('Ya hay una «' + nombreCompleto + '» este día: cambia la ubicación o la hora de carga', true);
+          inputHora.focus();
+          return;
+        }
+        if (ya && !esEspecial && ya.some(function (s) { return ubicacionSinHoraRuta_(s.nombre) === ubicacionSinHoraRuta_(nombreCompleto); })) {
+          mostrarToast('Ese día ya sale «' + nombre + '» desde ' + inputUbicacion.value.trim() + ': la otra salida tiene que cargar en otra ubicación', true);
+          inputUbicacion.focus();
+          return;
+        }
+        const pasar = ya ? tiendasSel.slice() : [];
         cerrarModal();
         // Inserta un bloque de filas nuevo -- el backend decide dónde queda,
         // así que hace falta volver a pedir la plantilla; modo "silencioso"
         // (sin loader ni salto de scroll).
-        llamarApi_('añadirRutaPlantilla', [PLANTILLA_ESTADO.dia, nombreCompleto])
-          .then(function () { mostrarToast('Ruta añadida'); cargarPlantilla_({ silencioso: true }); })
+        llamarApi_('añadirRutaPlantilla', [PLANTILLA_ESTADO.dia, nombreCompleto, pasar])
+          .then(function () {
+            mostrarToast(ya
+              ? 'Salida añadida' + (pasar.length ? ' con ' + pasar.length + (pasar.length === 1 ? ' tienda' : ' tiendas') : '')
+              : 'Ruta añadida');
+            cargarPlantilla_({ silencioso: true });
+          })
           .catch(mostrarErrorServidor);
       };
-      setTimeout(function () { document.getElementById('modal-ruta-agrupacion').focus(); }, 50);
+      setTimeout(function () { selectAgrupacion.focus(); }, 50);
     })
     .catch(function (err) {
       if (document.getElementById('modal-overlay').style.display === 'none') return;
@@ -3466,28 +4740,8 @@ function renderShellPrincipal() {
   main.innerHTML =
     '<div class="layout-grid">' +
       '<aside class="col-sidebar col-calendario">' +
-        '<div class="calendar-panel' + (ESTADO.calendarioColapsado ? ' colapsado' : '') + '" id="calendar-panel">' +
-          '<div class="calendar-panel-header" id="calendar-toggle">' +
-            '<div class="titulo">' +
-              '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>' +
-              '<span>Calendario</span>' +
-            '</div>' +
-            '<div style="display:flex;align-items:center;gap:10px;">' +
-              '<span class="selected-pill" id="selected-pill"></span>' +
-              '<svg class="chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>' +
-            '</div>' +
-          '</div>' +
-          '<div class="calendar-body" id="calendar-body">' +
-            '<div class="loader"><span class="spinner-navy"></span><div>Cargando calendario…</div></div>' +
-          '</div>' +
-        '</div>' +
         '<div class="menu-rapido-panel">' +
           '<h4>Acceso rápido a agrupación</h4>' +
-          '<div class="menu-rapido-buscar">' +
-            '<span class="emoji">🔍</span>' +
-            '<input type="text" id="menu-rapido-buscar-input" placeholder="Buscar agrupación o tienda…">' +
-            '<button type="button" class="menu-rapido-limpiar" id="menu-rapido-limpiar" title="Borrar búsqueda" aria-label="Borrar búsqueda" hidden>×</button>' +
-          '</div>' +
           '<div class="menu-rapido-body" id="menu-rapido-body"><div class="menu-rapido-vacio cargando-linea"><span class="spinner-mini"></span>Cargando…</div></div>' +
         '</div>' +
       '</aside>' +
@@ -3501,9 +4755,9 @@ function renderShellPrincipal() {
             '<span>Observaciones importantes:</span>' +
             '<div class="resumen-header-right">' +
               '<span class="resumen-count" id="resumen-count" style="display:none;">0</span>' +
-              '<button type="button" class="btn-anadir-obs" id="btn-nota-dia">' +
-              '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>' +
-              'Añadir</button>' +
+              '<button type="button" class="btn-anadir-obs-mas" id="btn-nota-dia" title="Añadir observación (del día o de una agrupación)" aria-label="Añadir observación">' +
+              '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>' +
+              '</button>' +
             '</div>' +
           '</div>' +
           '<div class="resumen-body" id="resumen-body"><div class="resumen-vacio cargando-linea"><span class="spinner-mini"></span>Cargando…</div></div>' +
@@ -3511,35 +4765,658 @@ function renderShellPrincipal() {
       '</aside>' +
     '</div>';
 
-  document.getElementById('calendar-toggle').onclick = function () {
-    ESTADO.calendarioColapsado = !ESTADO.calendarioColapsado;
-    document.getElementById('calendar-panel').classList.toggle('colapsado', ESTADO.calendarioColapsado);
-  };
+  // El calendario y el buscador ya no van en la columna izquierda, sino en
+  // la franja del día de la cabecera (ver index.html y
+  // js/navegacion-cabecera.js): el calendario se despliega al pulsar la
+  // fecha. Se pintan aquí, en sus huecos de la franja, cada vez que se entra
+  // en Conteos (y se quitan al salir, ver limpiarSubbarraConteo_).
+  document.getElementById('subbarra-calendario').innerHTML =
+    '<span class="selected-pill" id="selected-pill" hidden></span>' +
+    '<div class="calendar-body" id="calendar-body">' +
+      '<div class="loader"><span class="spinner-navy"></span><div>Cargando calendario…</div></div>' +
+    '</div>';
+  // Buscador de la franja: enseña sus propios resultados en un desplegable
+  // debajo (ver engancharBuscadorSubbarra_ en js/navegacion-cabecera.js).
+  // El acceso rápido de la izquierda ya no se filtra: siempre la lista entera.
+  MENU_RAPIDO_ESTADO.texto = '';
+  MENU_RAPIDO_ESTADO.filtro = '';
+  document.getElementById('subbarra-buscar-slot').innerHTML =
+    '<div class="subbarra-buscar">' +
+      '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>' +
+      '<input type="text" id="subbarra-buscar-input" placeholder="Buscar agrupación o tienda…" autocomplete="off" spellcheck="false" aria-controls="subbarra-buscar-resultados">' +
+      '<button type="button" class="menu-rapido-limpiar" id="subbarra-buscar-limpiar" title="Borrar búsqueda" aria-label="Borrar búsqueda" hidden>×</button>' +
+    '</div>' +
+    '<div class="subbarra-buscar-resultados" id="subbarra-buscar-resultados" role="listbox" hidden></div>';
+  engancharBuscadorSubbarra_();
+}
 
-  // El panel se vuelve a pintar al volver a esta vista: el buscador recupera
-  // lo que hubiera escrito, para que no salga vacío con la lista filtrada.
-  const inputBuscarMenu = document.getElementById('menu-rapido-buscar-input');
-  const btnLimpiarMenu = document.getElementById('menu-rapido-limpiar');
-  inputBuscarMenu.value = MENU_RAPIDO_ESTADO.texto || '';
-  btnLimpiarMenu.hidden = !inputBuscarMenu.value;
-  let temporizadorBusquedaMenuRapido_ = null;
-  inputBuscarMenu.addEventListener('input', function (e) {
-    clearTimeout(temporizadorBusquedaMenuRapido_);
-    const valor = e.target.value;
-    MENU_RAPIDO_ESTADO.texto = valor;
-    btnLimpiarMenu.hidden = !valor;
-    temporizadorBusquedaMenuRapido_ = setTimeout(function () {
-      MENU_RAPIDO_ESTADO.filtro = normalizarBusquedaPlantilla_(valor.trim());
-      pintarMenuRapido_();
-    }, 150);
+
+/* ---------- Doble salida desde Rutas y tiendas (conteo especial) ----------
+ * Botón de copiar en cada tienda: la tienda sigue en su agrupación y,
+ * además, sale ese día por otra (doble salida). Se eligen la agrupación y
+ * qué naves (60 / PTA / CARTAMA) van por cada una. Es el mismo cambio que
+ * la doble salida de «Cambio puntual» (guardarExcepcionTienda, modo
+ * 'doble'); las casillas especiales se reparten luego desde la fila
+ * «DOBLE» (botones verde/gris), como en las demás dobles. */
+function abrirModalDobleSalidaPlantilla_(row) {
+  if (!puedeEditarPlantilla_()) return;
+  const esp = especialPlantilla_(PLANTILLA_ESTADO.dia);
+  if (!esp) return;
+  const info = buscarTiendaPlantilla_(Number(row));
+  if (!info) return;
+  const origen = info.seccion.nombre;
+  const tienda = info.tienda.nombre;
+  const destinos = PLANTILLA_ESTADO.secciones
+    .map(function (s) { return s.nombre; })
+    .filter(function (n) { return n !== origen; });
+  if (!destinos.length) {
+    mostrarToast('No hay otra agrupación en este conteo especial por la que sacarla', true);
+    return;
+  }
+  const NAVES = [{ c: 'c60', e: '60' }, { c: 'pta', e: 'PTA' }, { c: 'cart', e: 'CARTAMA' }];
+  // Por defecto: todas las naves salen por las dos (cada agencia con su número).
+  const enDestino = new Set(['c60', 'pta', 'cart']);
+  const enLasDos = new Set(['c60', 'pta', 'cart']);
+  const origenCorto = parsearNombreAgrupacion(origen).titulo;
+
+  const box = document.getElementById('modal-box');
+  ['ancho', 'medio', 'peligro', 'usuario-form', 'anadir-tienda-modal'].forEach(function (c) { box.classList.remove(c); });
+  document.getElementById('modal-title').style.display = '';
+  document.getElementById('modal-title').textContent = 'Doble salida — solo este día';
+  document.getElementById('modal-text').style.display = 'none';
+  document.getElementById('modal-textarea').style.display = 'none';
+
+  const custom = document.getElementById('modal-custom');
+  custom.style.display = 'block';
+  custom.innerHTML =
+    '<p class="modal-campo-ayuda" style="margin:0 0 12px;font-size:13.5px;"><b>' + escapeHtml(tienda) + '</b> sigue saliendo por <b>' + escapeHtml(origenCorto) +
+      '</b> y, además, sale el ' + escapeHtml(formatearFechaLarga(esp.fecha)) + ' por la agrupación que elijas.</p>' +
+    '<div class="modal-campo">' +
+      '<label for="modal-doble-destino">También sale por</label>' +
+      '<select id="modal-doble-destino">' +
+        '<option value="">Elige la agrupación…</option>' +
+        destinos.map(function (d) { return '<option value="' + escapeAttr(d) + '">' + escapeHtml(d) + '</option>'; }).join('') +
+      '</select>' +
+    '</div>' +
+    '<div class="modal-campo" id="modal-doble-naves" style="display:none;">' +
+      '<label id="modal-doble-label-dest">Naves en la nueva</label>' +
+      '<div class="plantilla-doble-pills" data-fila="destino">' +
+        NAVES.map(function (n) { return '<button type="button" class="plantilla-doble-pill" data-nave="' + n.c + '">' + n.e + '</button>'; }).join('') +
+      '</div>' +
+      '<label style="margin-top:10px;">Naves en ' + escapeHtml(origenCorto) + '</label>' +
+      '<div class="plantilla-doble-pills" data-fila="origen">' +
+        NAVES.map(function (n) { return '<button type="button" class="plantilla-doble-pill" data-nave="' + n.c + '">' + n.e + '</button>'; }).join('') +
+      '</div>' +
+      '<div class="plantilla-doble-resumen" id="modal-doble-resumen"></div>' +
+    '</div>' +
+    '<div class="modal-campo-ayuda" id="modal-doble-error" style="display:none;color:var(--danger);margin-top:8px;"></div>';
+
+  const actions = document.getElementById('modal-actions');
+  actions.innerHTML =
+    '<button class="modal-cancel" id="modal-cancel-btn">Cancelar</button>' +
+    '<button class="modal-confirm" id="modal-confirm-btn" disabled>Guardar doble salida</button>';
+  document.getElementById('modal-overlay').style.display = 'flex';
+  document.getElementById('modal-cancel-btn').onclick = cerrarModal;
+
+  const sel = document.getElementById('modal-doble-destino');
+  const btnOk = document.getElementById('modal-confirm-btn');
+  const errorEl = document.getElementById('modal-doble-error');
+
+  function pintar() {
+    const destino = sel.value;
+    document.getElementById('modal-doble-naves').style.display = destino ? '' : 'none';
+    const destCorto = destino ? parsearNombreAgrupacion(destino).titulo : '';
+    document.getElementById('modal-doble-label-dest').textContent = 'Naves en ' + destCorto;
+    custom.querySelectorAll('[data-fila="destino"] .plantilla-doble-pill').forEach(function (b) {
+      b.classList.toggle('activa', enDestino.has(b.getAttribute('data-nave')));
+    });
+    custom.querySelectorAll('[data-fila="origen"] .plantilla-doble-pill').forEach(function (b) {
+      const c = b.getAttribute('data-nave');
+      // Si esa nave no va por la nueva, se queda sí o sí en la de siempre.
+      const fija = !enDestino.has(c);
+      b.classList.toggle('activa', fija || enLasDos.has(c));
+      b.classList.toggle('fija', fija);
+      b.title = fija ? 'No sale por la nueva, así que sale aquí' : 'Márcala si esta nave sale también por aquí (cada agencia con su número)';
+    });
+    const etq = function (c) { return NAVES.filter(function (n) { return n.c === c; })[0].e; };
+    const lDest = NAVES.filter(function (n) { return enDestino.has(n.c); }).map(function (n) { return n.c; });
+    const lOrig = NAVES.filter(function (n) { return !enDestino.has(n.c) || enLasDos.has(n.c); }).map(function (n) { return n.c; });
+    const res = document.getElementById('modal-doble-resumen');
+    res.innerHTML = (destino && lDest.length)
+      ? '<div><b>' + escapeHtml(destCorto) + ':</b> ' + escapeHtml(lDest.map(etq).join(', ')) + '</div>' +
+        '<div><b>' + escapeHtml(origenCorto) + ':</b> ' + escapeHtml(lOrig.length ? lOrig.map(etq).join(', ') : 'ninguna nave') + '</div>' +
+        '<div class="nota">Las casillas especiales (sobrestock, peso…) se reparten después desde la fila «DOBLE».</div>'
+      : (destino ? '<div class="nota">Marca al menos una nave para ' + escapeHtml(destCorto) + '.</div>' : '');
+    btnOk.disabled = !destino || !lDest.length;
+  }
+
+  sel.onchange = pintar;
+  custom.querySelectorAll('.plantilla-doble-pill').forEach(function (b) {
+    b.onclick = function () {
+      const c = b.getAttribute('data-nave');
+      const fila = b.parentNode.getAttribute('data-fila');
+      if (fila === 'destino') {
+        if (enDestino.has(c)) enDestino.delete(c); else enDestino.add(c);
+      } else {
+        if (!enDestino.has(c)) return; // fija
+        if (enLasDos.has(c)) enLasDos.delete(c); else enLasDos.add(c);
+      }
+      pintar();
+    };
   });
-  btnLimpiarMenu.onclick = function () {
-    clearTimeout(temporizadorBusquedaMenuRapido_);
-    inputBuscarMenu.value = '';
-    MENU_RAPIDO_ESTADO.texto = '';
-    MENU_RAPIDO_ESTADO.filtro = '';
-    btnLimpiarMenu.hidden = true;
-    pintarMenuRapido_();
-    inputBuscarMenu.focus();
+  pintar();
+
+  btnOk.onclick = function () {
+    const destino = sel.value;
+    const campos = ['c60', 'pta', 'cart'].filter(function (c) { return enDestino.has(c); });
+    if (!destino || !campos.length) return;
+    const compartidos = campos.filter(function (c) { return enLasDos.has(c); });
+    btnOk.disabled = true;
+    btnOk.textContent = 'Guardando…';
+    errorEl.style.display = 'none';
+    llamarApi_('guardarExcepcionTienda', [{
+      fecha: esp.fecha,
+      dia: PLANTILLA_ESTADO.dia,
+      agrupacionOrigen: origen,
+      tienda: tienda,
+      agrupacionDestino: destino,
+      transito: null,
+      modo: 'doble',
+      camposDestino: campos,
+      camposCompartidos: compartidos,
+      camposExtra: null
+    }])
+      .then(function () {
+        cerrarModal();
+        mostrarToast(tienda + ' también sale por ' + parsearNombreAgrupacion(destino).titulo);
+        cargarPlantilla_({ silencioso: true });
+      })
+      .catch(function (err) {
+        btnOk.disabled = false;
+        btnOk.textContent = 'Guardar doble salida';
+        errorEl.textContent = (err && err.message) ? err.message : 'No se ha podido guardar la doble salida.';
+        errorEl.style.display = '';
+      });
+  };
+}
+
+/* ================= BLOQUEO DE EDICIÓN POR DÍA =================
+ * En «Rutas y tiendas» cada día (LUNES..DOMINGO y cada conteo especial) lo
+ * edita una sola persona a la vez:
+ *  - Al entrar se ve en modo consulta; con «Editar <DÍA>» se coge el día
+ *    (plantilla_bloqueo 'tomar') y con «Terminar edición» se suelta.
+ *  - Mientras se edita se renueva cada 30 s. Con 3 minutos sin tocar nada
+ *    (o si se cierra la app) el día se libera solo.
+ *  - Si otra persona edita el día que se está viendo, la lista se refresca
+ *    sola cada 10 s y, cuando termina, se avisa y ya se puede editar.
+ *  - Solo un administrador puede quitar el bloqueo a otro; al que lo
+ *    tenía le salta el aviso en cuanto su app se entera (≤ 30 s).
+ *  - Al cambiar de día, de menú o salir editando, se pregunta antes.
+ * El servidor también lo comprueba (_pl_exigir_bloqueo) cuando en
+ * config_app está bloqueo_plantilla_obligatorio = 'true'. */
+const PL_VIGIA_MS = 10000;
+const PL_LATIDO_MS = 30000;
+const PL_INACTIVIDAD_MS = 3 * 60 * 1000;
+let PL_BLOQ = { mio: null, desde: null, bloqueos: {}, vigia: null, latido: null, actividad: Date.now(), firma: null, firmaDia: null, ocupado: false };
+
+['mousemove', 'mousedown', 'keydown', 'touchstart', 'wheel'].forEach(function (ev) {
+  document.addEventListener(ev, function () { PL_BLOQ.actividad = Date.now(); }, { passive: true, capture: true });
+});
+
+function plEnPantalla_() {
+  return typeof ESTADO !== 'undefined' && ESTADO.vista === 'configuracion' &&
+    ESTADO_CONFIG.seccionActiva === 'plantilla' && !!document.getElementById('plantilla-lista');
+}
+
+function plHora_(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') + 'h';
+}
+
+function plNombreDia_(dia) {
+  const e = especialPlantilla_(dia);
+  return e ? 'ESP. ' + fechaCortaEspecial_(e.fecha) : dia;
+}
+
+/** Bloqueo de otra persona en ese día (o null). */
+function plBloqueoOtro_(dia) {
+  const b = PL_BLOQ.bloqueos[dia];
+  return (b && !b.mio && dia !== PL_BLOQ.mio) ? b : null;
+}
+
+const PL_ICO_CANDADO_ = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const PL_ICO_LAPIZ_ = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>';
+const PL_ICO_CHECK_ = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+
+/** Cabecera, candados de la fila de días y franja: se llama al pintar la
+ *  fila de días y cada vez que cambia el estado de los bloqueos. */
+function plPintarUIBloqueo_() {
+  plPintarCabecera_();
+  // Candados en la fila de días.
+  document.querySelectorAll('.plantilla-dias button[data-dia]').forEach(function (btn) {
+    const dia = btn.getAttribute('data-dia');
+    const viejo = btn.querySelector('.pl-candado');
+    if (viejo) viejo.remove();
+    btn.classList.remove('pl-bloq-mio', 'pl-bloq-otro');
+    if (!btn.hasAttribute('data-pl-title')) btn.setAttribute('data-pl-title', btn.getAttribute('title') || '');
+    const otro = plBloqueoOtro_(dia);
+    if (PL_BLOQ.mio === dia || otro) {
+      btn.classList.add(otro ? 'pl-bloq-otro' : 'pl-bloq-mio');
+      btn.insertAdjacentHTML('beforeend', '<span class="pl-candado">' + PL_ICO_CANDADO_ + '</span>');
+      btn.title = otro
+        ? 'Usuario ' + (otro.usuario || '?') + ' editando ' + plNombreDia_(dia) + ' desde las ' + plHora_(otro.desde)
+        : 'Estás editando ' + plNombreDia_(dia);
+    } else if (btn.getAttribute('data-pl-title')) {
+      btn.title = btn.getAttribute('data-pl-title');
+    } else {
+      btn.removeAttribute('title');
+    }
+  });
+  // Franja bajo la fila de días.
+  const wrap = document.getElementById('pl-bloq-franja-wrap');
+  if (wrap) {
+    const dia = PLANTILLA_ESTADO.dia;
+    const otro = dia ? plBloqueoOtro_(dia) : null;
+    if (dia && PL_BLOQ.mio === dia) {
+      wrap.innerHTML = '<div class="pl-bloq-franja mio"><span class="ic">' + PL_ICO_LAPIZ_ + '</span>' +
+        '<span class="tx"><b>Editando ' + escapeHtml(plNombreDia_(dia)) + ' desde las ' + escapeHtml(plHora_(PL_BLOQ.desde)) + '</b></span></div>';
+    } else if (otro) {
+      wrap.innerHTML = '<div class="pl-bloq-franja otro"><span class="ic">' + PL_ICO_CANDADO_ + '</span>' +
+        '<span class="tx"><b>Usuario ' + escapeHtml(otro.usuario || '?') + ' editando ' + escapeHtml(plNombreDia_(dia)) +
+          ' desde las ' + escapeHtml(plHora_(otro.desde)) + '</b></span>' +
+        (esAdmin() && puedeEditarBasePlantilla_() ? '<button type="button" class="pl-bloq-btn quitar" id="pl-btn-quitar">' + PL_ICO_CANDADO_ + 'Quitar bloqueo</button>' : '') +
+      '</div>';
+      const q = document.getElementById('pl-btn-quitar');
+      if (q) q.onclick = function () { plConfirmarQuitar_(dia, otro); };
+    } else {
+      wrap.innerHTML = '';
+    }
+  }
+  ajustarAlturaListaScrollable_('plantilla-lista');
+}
+
+/** Botones de la cabecera: editando → los de siempre + «Terminar edición»;
+ *  sin editar → «Editar <DÍA>» (en gris si lo edita otra persona). */
+function plPintarCabecera_() {
+  const acc = document.getElementById('plantilla-header-acciones');
+  if (!acc) return;
+  const dia = PLANTILLA_ESTADO.dia;
+  if (!dia || !puedeEditarBasePlantilla_()) { acc.innerHTML = ''; return; }
+  if (puedeEditarPlantilla_()) {
+    acc.innerHTML = botonRutasDetalladasHtml_() + botonReordenarHoraHtml_() + botonSobrestockTodasHtml_() + botonAnadirRutaPlantillaHtml_() +
+      '<button type="button" class="pl-bloq-btn terminar" id="pl-btn-terminar">' + PL_ICO_CHECK_ + 'Terminar edición</button>';
+    refrescarBotonSobrestockTodas_();
+    refrescarBotonReordenarHora_();
+    const bR = document.getElementById('btn-plantilla-anadir-ruta');
+    if (bR) bR.onclick = anadirRutaPlantilla_;
+    const bS = document.getElementById('btn-plantilla-sobrestock-todas');
+    if (bS) bS.onclick = abrirModalSobrestockRutas_;
+    const bO = document.getElementById('btn-plantilla-reordenar-hora');
+    if (bO) bO.onclick = abrirModalReordenarHora_;
+    const bD = document.getElementById('btn-plantilla-rutas-detalladas');
+    if (bD) bD.onclick = abrirModalRutasDetalladas_;
+    document.getElementById('pl-btn-terminar').onclick = function () { plSoltar_(); };
+    return;
+  }
+  const otro = plBloqueoOtro_(dia);
+  acc.innerHTML = '<button type="button" class="pl-bloq-btn ' + (otro ? 'deshab' : 'editar') + '" id="pl-btn-editar"' +
+    (otro ? ' disabled title="Usuario ' + escapeAttr(otro.usuario || '?') + ' lo está editando"' : '') + '>' +
+    (otro ? PL_ICO_CANDADO_ : PL_ICO_LAPIZ_) + 'Editar ' + escapeHtml(plNombreDia_(dia)) + '</button>';
+  if (!otro) document.getElementById('pl-btn-editar').onclick = function () { plEntrarEdicion_(false); };
+}
+
+/** Coge el día que se está viendo (o se lo quita a otro, si es admin). */
+function plEntrarEdicion_(forzar) {
+  const dia = PLANTILLA_ESTADO.dia;
+  if (!dia || PL_BLOQ.ocupado) return;
+  PL_BLOQ.ocupado = true;
+  const btn = document.getElementById('pl-btn-editar');
+  if (btn) btn.disabled = true;
+  llamarApi_('plantillaBloqueo', [dia, forzar ? 'forzar' : 'tomar'])
+    .then(function (r) {
+      PL_BLOQ.ocupado = false;
+      if (PLANTILLA_ESTADO.dia !== dia || !plEnPantalla_()) {
+        if (r && r.ok) llamarApi_('plantillaBloqueo', [dia, 'soltar']).catch(function () {});
+        return;
+      }
+      if (!r || !r.ok) {
+        PL_BLOQ.bloqueos[dia] = { dia: dia, usuario: r && r.usuario, desde: r && r.desde, mio: false };
+        mostrarToast('Usuario ' + ((r && r.usuario) || '?') + ' está editando ' + plNombreDia_(dia) + ' desde las ' + plHora_(r && r.desde), true);
+        plPintarUIBloqueo_();
+        return;
+      }
+      PL_BLOQ.mio = dia;
+      PL_BLOQ.desde = r.desde;
+      PL_BLOQ.actividad = Date.now();
+      PL_BLOQ.bloqueos[dia] = { dia: dia, usuario: r.usuario, desde: r.desde, mio: true };
+      clearInterval(PL_BLOQ.latido);
+      PL_BLOQ.latido = setInterval(plLatido_, PL_LATIDO_MS);
+      plPintarUIBloqueo_();
+      // Se edita sobre lo último guardado.
+      plRefrescar_(true);
+    })
+    .catch(function (err) {
+      PL_BLOQ.ocupado = false;
+      if (btn) btn.disabled = false;
+      mostrarErrorServidor(err);
+    });
+}
+
+/** Suelta el día que se está editando y vuelve a modo consulta.
+ *  sinRepintar: cuando quien llama ya va a repintar (o se va de la pantalla). */
+function plSoltar_(sinRepintar) {
+  const dia = PL_BLOQ.mio;
+  clearInterval(PL_BLOQ.latido);
+  PL_BLOQ.latido = null;
+  PL_BLOQ.mio = null;
+  PL_BLOQ.desde = null;
+  if (!dia) return;
+  delete PL_BLOQ.bloqueos[dia];
+  llamarApi_('plantillaBloqueo', [dia, 'soltar']).catch(function () { /* caduca solo */ });
+  if (!sinRepintar && plEnPantalla_()) {
+    plPintarUIBloqueo_();
+    pintarPlantilla_();
+  }
+}
+
+/** Para todo (cierre de sesión / sesión caducada). */
+function plParar_() {
+  if (PL_BLOQ.mio && SESSION_TOKEN) plSoltar_(true);
+  clearInterval(PL_BLOQ.vigia);
+  clearInterval(PL_BLOQ.latido);
+  PL_BLOQ.vigia = null;
+  PL_BLOQ.latido = null;
+  PL_BLOQ.mio = null;
+  PL_BLOQ.bloqueos = {};
+}
+
+/** Pierde la edición sin haberla soltado (se la han quitado o ha caducado):
+ *  cierra lo que hubiera abierto, vuelve a consulta y avisa. */
+function plPerderEdicion_(titulo, html) {
+  clearInterval(PL_BLOQ.latido);
+  PL_BLOQ.latido = null;
+  PL_BLOQ.mio = null;
+  PL_BLOQ.desde = null;
+  cerrarModal();
+  if (plEnPantalla_()) {
+    plPintarUIBloqueo_();
+    pintarPlantilla_();
+    plRefrescar_(true);
+  }
+  plModal_(titulo, html, [{ texto: 'Entendido', clase: 'modal-confirm' }]);
+}
+
+/** Cada 30 s mientras se edita: comprueba la inactividad y renueva. */
+function plLatido_() {
+  const dia = PL_BLOQ.mio;
+  if (!dia) { clearInterval(PL_BLOQ.latido); return; }
+  if (!plEnPantalla_()) { plSoltar_(true); return; }
+  if (Date.now() - PL_BLOQ.actividad >= PL_INACTIVIDAD_MS) {
+    plSoltar_(true);
+    plPerderEdicion_('Edición terminada',
+      'Se ha terminado tu edición de <b>' + escapeHtml(plNombreDia_(dia)) + '</b> por llevar 3 minutos sin actividad. ' +
+      'Lo que ya habías hecho está guardado. Pulsa «Editar» para seguir.');
+    return;
+  }
+  llamarApi_('plantillaBloqueo', [dia, 'renovar'])
+    .then(function (r) {
+      if (PL_BLOQ.mio !== dia || (r && r.ok)) return;
+      if (r && r.quitado) {
+        PL_BLOQ.bloqueos[dia] = { dia: dia, usuario: r.usuario, desde: r.desde, mio: false };
+        plPerderEdicion_('Te han quitado la edición de ' + plNombreDia_(dia),
+          'El usuario <b>' + escapeHtml(r.por || '?') + '</b> ha desbloqueado ' + escapeHtml(plNombreDia_(dia)) +
+          ' a las ' + escapeHtml(plHora_(r.en)) + ' y ahora lo está editando él.<br><br>' +
+          'Los cambios que ya habías hecho están <b>guardados</b>. Solo se pierde lo que tuvieras a medias en una ventana sin pulsar Guardar.');
+      } else {
+        PL_BLOQ.bloqueos[dia] = { dia: dia, usuario: r && r.usuario, desde: r && r.desde, mio: false };
+        plPerderEdicion_('Ya no estás editando ' + plNombreDia_(dia),
+          'Tu edición había caducado y ahora la tiene el usuario <b>' + escapeHtml((r && r.usuario) || '?') + '</b>. ' +
+          'Lo que ya habías hecho está guardado.');
+      }
+    })
+    .catch(function () { /* sin conexión: se reintenta en el siguiente latido */ });
+}
+
+/** Cada 10 s en Rutas y tiendas: estado de los bloqueos y, si el día que
+ *  se ve lo edita otra persona, se refresca la lista con sus cambios. */
+function plIniciarVigia_() {
+  clearInterval(PL_BLOQ.vigia);
+  PL_BLOQ.firma = null;
+  plVigia_();
+  PL_BLOQ.vigia = setInterval(plVigia_, PL_VIGIA_MS);
+}
+
+function plVigia_() {
+  if (!plEnPantalla_() || !SESSION_TOKEN) {
+    clearInterval(PL_BLOQ.vigia);
+    PL_BLOQ.vigia = null;
+    return;
+  }
+  const dia = PLANTILLA_ESTADO.dia;
+  const otroAntes = dia ? plBloqueoOtro_(dia) : null;
+  llamarApi_('plantillaBloqueo', ['', 'estado'])
+    .then(function (r) {
+      if (!plEnPantalla_()) return;
+      const nuevos = {};
+      ((r && r.bloqueos) || []).forEach(function (b) { nuevos[b.dia] = b; });
+      // El mío lo lleva el latido (no se pisa con un estado viejo).
+      if (PL_BLOQ.mio) nuevos[PL_BLOQ.mio] = PL_BLOQ.bloqueos[PL_BLOQ.mio] || { dia: PL_BLOQ.mio, mio: true, desde: PL_BLOQ.desde };
+      const antes = JSON.stringify(PL_BLOQ.bloqueos);
+      PL_BLOQ.bloqueos = nuevos;
+      if (antes !== JSON.stringify(nuevos)) plPintarUIBloqueo_();
+      if (PLANTILLA_ESTADO.dia !== dia || !dia) return;
+      const otroAhora = plBloqueoOtro_(dia);
+      if (otroAntes && !otroAhora) {
+        // Ha terminado (o caducado): última actualización y aviso.
+        plRefrescar_(true);
+        if (puedeEditarBasePlantilla_()) {
+          mostrarToast('Usuario ' + (otroAntes.usuario || '?') + ' ha terminado de editar ' + plNombreDia_(dia) + ' · lista actualizada, ya puedes editarlo');
+        }
+      } else if (otroAhora) {
+        plRefrescar_(false);
+      }
+    })
+    .catch(function () { /* sin conexión: se reintenta */ });
+}
+
+/** Vuelve a pedir los datos del día sin la ventana de «Cargando…» y repinta
+ *  solo si han cambiado (manteniendo el scroll). forzar: repinta siempre. */
+function plRefrescar_(forzar) {
+  const dia = PLANTILLA_ESTADO.dia;
+  if (!dia || !plEnPantalla_()) return;
+  // No se repinta debajo de una ventana abierta ni con el buscador abierto.
+  const modalAbierto = document.getElementById('modal-overlay').style.display === 'flex';
+  const A = SUPABASE_ACCIONES_;
+  Promise.all([
+    A.getPlantillaDia([dia]),
+    especialPlantilla_(dia) ? A.getCambiosPuntualesDiaEspecial([dia]).catch(function () { return []; }) : Promise.resolve([]),
+    A.getConteosEnEspera([dia]).catch(function () { return []; }),
+    A.getRutasFacturar([dia]).catch(function () { return []; })
+  ]).then(function (res) {
+    if (PLANTILLA_ESTADO.dia !== dia || !plEnPantalla_()) return;
+    const firma = JSON.stringify(res);
+    const cambio = PL_BLOQ.firmaDia !== dia || PL_BLOQ.firma !== firma;
+    PL_BLOQ.firma = firma;
+    PL_BLOQ.firmaDia = dia;
+    if (!forzar && !cambio) return;
+    if (!forzar && (modalAbierto || document.getElementById('modal-overlay').style.display === 'flex')) {
+      PL_BLOQ.firma = null; // se repinta en la siguiente vuelta
+      return;
+    }
+    PLANTILLA_ESTADO.secciones = (res[0] && res[0].secciones) || [];
+    PLANTILLA_ESTADO.puntuales = res[1] || [];
+    PLANTILLA_ESTADO.enEspera = res[2] || [];
+    const rutasFacturar = res[3] || [];
+    PLANTILLA_ESTADO.secciones.forEach(function (s) { s.tieneFacturar = rutasFacturar.indexOf(s.nombre) !== -1; });
+    const listaEl = document.getElementById('plantilla-lista');
+    const scroller = contenedorScrollPlantilla_(listaEl);
+    const y = scroller === window ? window.scrollY : scroller.scrollTop;
+    pintarPlantilla_();
+    if (scroller === window) window.scrollTo(0, y); else scroller.scrollTop = y;
+  }).catch(function () { /* se reintenta en la siguiente vuelta */ });
+}
+
+/** Administrador: quitar el bloqueo a otro y editar él. */
+function plConfirmarQuitar_(dia, otro) {
+  appConfirm('Quitar el bloqueo de ' + plNombreDia_(dia),
+    'El usuario ' + (otro.usuario || '?') + ' está editando ' + plNombreDia_(dia) + ' desde las ' + plHora_(otro.desde) +
+    '. Si le quitas el bloqueo, lo que tenga a medias en una ventana sin guardar no se guardará y le saldrá un aviso. ¿Quitar el bloqueo y editar tú?',
+    function () { plEntrarEdicion_(true); }, true, 'Quitar bloqueo y editar');
+}
+
+/** Antes de cambiar de día: si se está editando otro, se pregunta. */
+function plAntesDeCambiarDia_(seguir, cancelar) {
+  if (!PL_BLOQ.mio) { seguir(); return; }
+  plPreguntarSalir_(function () { plSoltar_(true); seguir(); }, cancelar);
+}
+
+/** Antes de cambiar de menú o salir de la app (cambiarVista / cerrarSesion).
+ *  Devuelve true si ha mostrado la pregunta (y quien llama debe parar). */
+function plInterceptarSalida_(seguir, vista, seccion) {
+  if (!PL_BLOQ.mio) return false;
+  if (vista === 'configuracion' && (seccion || ESTADO_CONFIG.seccionActiva) === 'plantilla') return false;
+  plPreguntarSalir_(function () { plSoltar_(true); seguir(); });
+  return true;
+}
+
+function plPreguntarSalir_(alTerminar, alSeguir) {
+  const dia = plNombreDia_(PL_BLOQ.mio);
+  plModal_('Estás editando ' + dia,
+    'Tienes la edición de <b>' + escapeHtml(dia) + '</b> abierta. Si sales, se termina la edición y el día queda libre para los demás.',
+    [
+      { texto: 'Seguir editando', clase: 'modal-cancel', fn: alSeguir },
+      { texto: 'Terminar y salir', clase: 'modal-confirm', fn: alTerminar }
+    ]);
+}
+
+/** Ventana sencilla con la del resto de la app. botones: [{ texto, clase, fn }] */
+function plModal_(titulo, html, botones) {
+  const box = document.getElementById('modal-box');
+  ['ancho', 'peligro', 'usuario-form', 'anadir-tienda-modal'].forEach(function (c) { box.classList.remove(c); });
+  box.classList.add('medio');
+  document.getElementById('modal-title').style.display = '';
+  document.getElementById('modal-title').textContent = titulo;
+  const t = document.getElementById('modal-text');
+  t.style.display = '';
+  t.innerHTML = html;
+  document.getElementById('modal-textarea').style.display = 'none';
+  const c = document.getElementById('modal-custom');
+  c.style.display = 'none';
+  c.innerHTML = '';
+  const acc = document.getElementById('modal-actions');
+  acc.innerHTML = botones.map(function (b, i) {
+    return '<button class="' + b.clase + '" data-pl-boton="' + i + '">' + escapeHtml(b.texto) + '</button>';
+  }).join('');
+  botones.forEach(function (b, i) {
+    acc.querySelector('[data-pl-boton="' + i + '"]').onclick = function () {
+      cerrarModal();
+      if (b.fn) b.fn();
+    };
+  });
+  document.getElementById('modal-overlay').style.display = 'flex';
+}
+
+// Al cerrar o recargar la app editando: se suelta el día en el momento
+// (si no llega, caduca solo a los 3 minutos).
+window.addEventListener('pagehide', function () {
+  if (!PL_BLOQ.mio || !SESSION_TOKEN) return;
+  try {
+    fetch(SUPABASE_URL + '/rest/v1/rpc/plantilla_bloqueo', {
+      method: 'POST',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY },
+      body: JSON.stringify({ p_token: SESSION_TOKEN, p_dia: PL_BLOQ.mio, p_accion: 'soltar' })
+    });
+  } catch (e) { /* caduca solo */ }
+});
+
+
+/* ---------------- RUTAS DETALLADAS ----------------
+ * Botón de la cabecera (solo editando): todas las rutas del día en una
+ * tabla, con su ubicación y hora de carga, nº de tiendas y casillas
+ * activas, y un lápiz en cada una para cambiar ubicación y hora (la misma
+ * ventana que el lápiz de la ruta). Al pulsar «Terminar», si las rutas ya
+ * no están en orden de hora de carga, se pregunta si ordenarlas y se abre
+ * la ventana de «Reordenar por hora de carga». */
+function botonRutasDetalladasHtml_() {
+  return '<button type="button" class="btn-sobrestock-todas" id="btn-plantilla-rutas-detalladas" title="Ver todas las rutas de este día con su ubicación y hora de carga">' +
+    '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>' +
+    'Rutas detalladas</button>';
+}
+
+const CASILLAS_RUTA_DETALLE_ = [
+  { flag: 'tienePeso', txt: 'PESO' }, { flag: 'tieneCExpress', txt: 'C.EXPRESS' }, { flag: 'tieneSobrestock', txt: 'SOBR.' },
+  { flag: 'tieneViernes', txt: 'VIE' }, { flag: 'tieneCasillaDomingo', txt: 'DOM' }, { flag: 'tienePdfEspecial', txt: 'PDF' },
+  { flag: 'tieneFacturar', txt: 'FACT.' }
+];
+
+function abrirModalRutasDetalladas_() {
+  if (!puedeEditarPlantilla_()) return;
+  const secciones = PLANTILLA_ESTADO.secciones || [];
+  if (!secciones.length) { mostrarToast('No hay rutas en este día'); return; }
+  const desordenado = rutasOrdenadasPorHora_(secciones).some(function (f, i) { return f.antes !== i + 1; });
+
+  const box = document.getElementById('modal-box');
+  ['medio', 'peligro', 'usuario-form', 'anadir-tienda-modal'].forEach(function (c) { box.classList.remove(c); });
+  box.classList.add('ancho');
+  document.getElementById('modal-title').style.display = '';
+  document.getElementById('modal-title').innerHTML = 'Rutas detalladas' +
+    '<span class="modal-titulo-sub">' + escapeHtml(plNombreDia_(PLANTILLA_ESTADO.dia)) + ' · ' + secciones.length + ' rutas</span>';
+  document.getElementById('modal-text').style.display = 'none';
+  document.getElementById('modal-textarea').style.display = 'none';
+
+  const custom = document.getElementById('modal-custom');
+  custom.style.display = 'block';
+  custom.innerHTML =
+    (desordenado
+      ? '<div class="rd-aviso">Las rutas no están en orden de hora de carga. Al terminar podrás ordenarlas.</div>'
+      : '') +
+    '<div class="rd-tabla">' +
+      '<div class="rd-fila rd-cab"><span>Nº</span><span>Ruta</span><span>Ubicación</span><span>Hora</span><span>Tiendas</span><span>Casillas</span><span></span></div>' +
+      secciones.map(function (s, i) {
+        const p = dividirNombreRutaPlantilla_(s.nombre);
+        const casillas = CASILLAS_RUTA_DETALLE_.filter(function (c) { return !!s[c.flag]; })
+          .map(function (c) { return '<em>' + c.txt + '</em>'; }).join('');
+        return '<div class="rd-fila">' +
+          '<span class="rd-pos">' + (i + 1) + '</span>' +
+          '<span class="rd-nombre">' + escapeHtml(p.nombre) + '</span>' +
+          '<span>' + escapeHtml(p.ubicacion || '—') + '</span>' +
+          '<span class="rd-hora">' + escapeHtml(p.hora || '—') + '</span>' +
+          '<span class="rd-num">' + (s.tiendas || []).length + '</span>' +
+          '<span class="rd-casillas">' + (casillas || '<i>—</i>') + '</span>' +
+          '<button type="button" class="rd-editar" data-rd-ruta="' + escapeAttr(s.nombre) + '" title="Cambiar ubicación y hora de carga">' +
+            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>' +
+          '</button>' +
+        '</div>';
+      }).join('') +
+    '</div>';
+
+  const actions = document.getElementById('modal-actions');
+  actions.innerHTML = '<button class="modal-confirm" id="modal-confirm-btn">Terminar</button>';
+  document.getElementById('modal-overlay').style.display = 'flex';
+  custom.querySelectorAll('[data-rd-ruta]').forEach(function (b) {
+    b.onclick = function () {
+      abrirEditarRutaEncima_(b.getAttribute('data-rd-ruta'), function () {
+        // Se repinta la lista (sigue abierta detrás) manteniendo el scroll.
+        if (!document.querySelector('#modal-custom .rd-tabla') || !puedeEditarPlantilla_()) return;
+        const y = document.querySelector('#modal-custom .rd-tabla').scrollTop;
+        abrirModalRutasDetalladas_();
+        const t = document.querySelector('#modal-custom .rd-tabla');
+        if (t) t.scrollTop = y;
+      });
+    };
+  });
+  document.getElementById('modal-confirm-btn').onclick = function () {
+    cerrarModal();
+    const sec = PLANTILLA_ESTADO.secciones || [];
+    if (!rutasOrdenadasPorHora_(sec).some(function (f, i) { return f.antes !== i + 1; })) return;
+    plModal_('¿Ordenar por hora de carga?',
+      'Las rutas de <b>' + escapeHtml(plNombreDia_(PLANTILLA_ESTADO.dia)) + '</b> no están en orden de hora de carga. ¿Quieres ordenarlas?',
+      [
+        { texto: 'Dejar así', clase: 'modal-cancel' },
+        { texto: 'Ordenar', clase: 'modal-confirm', fn: abrirModalReordenarHora_ }
+      ]);
   };
 }

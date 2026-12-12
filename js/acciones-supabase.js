@@ -33,7 +33,12 @@ const SUPABASE_ACCIONES_ = {
     // camioncito funciona como antes (ver htmlBotonListaCarga_).
     // Y las matrículas puestas sin ajustar la carga (seccion.matriculas =
     // [{matricula, remolque, ...}] o null), si el servidor ya las manda.
-    function unir_(data, verifs, cambios, cargas, matriculas) {
+    // Y quién está ajustando AHORA la carga de cada agrupación
+    // (seccion.ajusteEnCurso = { por, desde, mio } o null): mientras otra
+    // persona la ajusta, el conteo de esa agrupación está bloqueado.
+    // Y la facturación de cada agrupación con FACTURAR activo
+    // (seccion.facturacion = { ajustada, lista, emails, enviada } o null).
+    function unir_(data, verifs, cambios, cargas, matriculas, ajustes, facturacion) {
       verifs = verifs || {};
       cambios = cambios || {};
       if (data && data.secciones) {
@@ -42,13 +47,15 @@ const SUPABASE_ACCIONES_ = {
           s.cambiosVerif = cambios[s.nombre] || {};
           if (cargas) s.carga = cargas[s.nombre] || null;
           if (matriculas) s.matriculas = matriculas[s.nombre] || null;
+          if (ajustes) s.ajusteEnCurso = ajustes[s.nombre] || null;
+          if (facturacion) s.facturacion = facturacion[s.nombre] || null;
         });
       }
       return data;
     }
     return llamarRpcSupabase_('get_conteo_dia_completo', { p_fecha: fecha })
       .then(function (res) {
-        return unir_(res && res.conteo, res && res.verificaciones, res && res.cambios, res && res.cargas, res && res.matriculas);
+        return unir_(res && res.conteo, res && res.verificaciones, res && res.cambios, res && res.cargas, res && res.matriculas, res && res.ajustes, res && res.facturacion);
       })
       .catch(function (err) {
         if (!err || err.code !== 'PGRST202') throw err;
@@ -58,6 +65,14 @@ const SUPABASE_ACCIONES_ = {
           llamarRpcSupabase_('get_cambios_tras_verificar_dia', { p_fecha: fecha }).catch(function () { return {}; })
         ]).then(function (r) { return unir_(r[0], r[1], r[2]); });
       });
+  },
+  // -- Ajuste de carga en curso: mientras está abierta la ventana de
+  // "Ajustar carga", nadie más puede meter palets en esa agrupación. --
+  empezarAjusteCarga: function (args) {
+    return llamarRpcSupabase_('empezar_ajuste_carga', { p_dia: args[0], p_nombre_agrupacion: args[1], p_fecha: args[2] });
+  },
+  terminarAjusteCarga: function (args) {
+    return llamarRpcSupabase_('terminar_ajuste_carga', { p_dia: args[0], p_nombre_agrupacion: args[1], p_fecha: args[2] });
   },
   // -- Supabase: Verificar conteo por nave (60 / PTA / CART.) --
   verificarConteo: function (args) {
@@ -78,6 +93,32 @@ const SUPABASE_ACCIONES_ = {
   anularVerificacionConteo: function (args) {
     const dia = args[0], nombreAgrupacion = args[1], fecha = args[2], campo = args[3];
     return llamarRpcSupabase_('anular_verificacion_conteo', { p_dia: dia, p_nombre_agrupacion: nombreAgrupacion, p_fecha: fecha, p_campo: campo });
+  },
+  // -- Facturación (email aparte a contabilidad, opción «Facturar» del sobre) --
+  // fechas: ['2026-11-24', ...]  lineas: { 'NOMBRE TIENDA': [palets por fecha] }
+  // Facturación de todas las agrupaciones de un día ({ 'AGRUPACIÓN': { ajustada,
+  // lista, emails, enviada } }): lo mismo que trae getConteoDia, pero solo
+  // esto, para refrescar «Facturar» al ajustar o desbloquear la carga.
+  getFacturacionDia: function (args) {
+    return llamarRpcSupabase_('get_facturacion_dia', { p_fecha: args[0] });
+  },
+  enviarFacturacion: function (args) {
+    return llamarRpcSupabase_('enviar_facturacion', { p_dia: args[0], p_nombre_ruta: args[1], p_fecha: args[2], p_fechas: args[3], p_lineas: args[4] });
+  },
+  activarFacturarRuta: function (args) {
+    return llamarRpcSupabase_('activar_facturar_ruta', { p_dia: args[0], p_nombre_ruta: args[1] });
+  },
+  desactivarFacturarRuta: function (args) {
+    return llamarRpcSupabase_('desactivar_facturar_ruta', { p_dia: args[0], p_nombre_ruta: args[1] });
+  },
+  getRutasFacturar: function (args) {
+    return llamarRpcSupabase_('get_rutas_facturar', { p_dia: args[0] });
+  },
+  getEmailsFacturacion: function () {
+    return llamarRpcSupabase_('get_emails_facturacion', {});
+  },
+  guardarEmailsFacturacion: function (args) {
+    return llamarRpcSupabase_('guardar_emails_facturacion', { p_agrupacion: args[0], p_emails: args[1] });
   },
   // -- Supabase: enviarPrevisionAgencia / enviarDefinitivoAgencia --
   enviarPrevisionAgencia: function (args) {
@@ -183,6 +224,13 @@ const SUPABASE_ACCIONES_ = {
     // (get_resumen_inicio y _v2) se dejan intactas en Supabase.
     return llamarRpcSupabase_('get_resumen_inicio_v3', {});
   },
+  // Naves que ve cada usuario en Inicio (se guarda en su usuario).
+  getNavesInicio: function () {
+    return llamarRpcSupabase_('get_naves_inicio', {});
+  },
+  guardarNavesInicio: function (args) {
+    return llamarRpcSupabase_('guardar_naves_inicio', { p_naves: args[0] });
+  },
   // -- Supabase: Configuración agencias (Config_Agrupaciones) --
   getAgrupacionesConfig: function () {
     return llamarRpcSupabase_('get_agrupaciones_config', {});
@@ -213,13 +261,26 @@ const SUPABASE_ACCIONES_ = {
   getDiasEspeciales: function () {
     return llamarRpcSupabase_('get_dias_especiales', {});
   },
+  // args: [fecha, diaBase, anotaciones] — anotaciones: qué hacer con las
+  // notas, bloqueos y cambios que ya tenga ese día ('pasar' al conteo
+  // especial o 'borrar'); sin nada, si las hay, el servidor no lo crea.
   crearDiaEspecial: function (args) {
     const fecha = args[0], diaBase = args[1];
-    return llamarRpcSupabase_('crear_dia_especial', { p_fecha: fecha, p_dia_base: diaBase });
+    return llamarRpcSupabase_('crear_dia_especial', { p_fecha: fecha, p_dia_base: diaBase, p_anotaciones: args[2] || null });
+  },
+  // Qué anotaciones tiene ya esa fecha (y cuántas no tendrían sitio en el
+  // conteo especial con el día base elegido). args: [fecha, diaBase]
+  getAnotacionesDiaEspecial: function (args) {
+    return llamarRpcSupabase_('get_anotaciones_dia_especial', { p_fecha: args[0], p_dia_base: args[1] || '' });
   },
   eliminarDiaEspecial: function (args) {
     const nombre = args[0];
     return llamarRpcSupabase_('eliminar_dia_especial', { p_nombre: nombre });
+  },
+  // Bloqueo de edición por día de Rutas y tiendas. args: [dia, accion]
+  // accion: 'estado' | 'tomar' | 'renovar' | 'soltar' | 'forzar' (admin).
+  plantillaBloqueo: function (args) {
+    return llamarRpcSupabase_('plantilla_bloqueo', { p_dia: args[0] || '', p_accion: args[1] });
   },
   getPlantillaDia: function (args) {
     const dia = args[0];
@@ -240,6 +301,11 @@ const SUPABASE_ACCIONES_ = {
     });
   },
   // Grupo de palets de la tienda puntual en la agrupación de destino (null = sin grupo).
+  // Doble salida (Rutas y tiendas, conteo especial): dónde va cada casilla
+  // especial. args: [ids de excepciones_tiendas_ruta, { clave: 'destino'|'bloqueado' }]
+  setExtrasDobleExcepciones: function (args) {
+    return llamarRpcSupabase_('set_extras_doble_excepciones', { p_ids: args[0] || [], p_campos_extra: args[1] || {} });
+  },
   asignarGrupoCambioPuntual: function (args) {
     return llamarRpcSupabase_('asignar_grupo_cambio_puntual', { p_id: args[0], p_grupo_id: args[1] || null });
   },
@@ -266,6 +332,11 @@ const SUPABASE_ACCIONES_ = {
       p_clave: clave,
       p_limite: limite || null
     });
+  },
+  // Conteo especial: repetir una tienda en su misma ruta (otra vuelta).
+  // args: [dia, row]
+  repetirTiendaPlantilla: function (args) {
+    return llamarRpcSupabase_('repetir_tienda_plantilla', { p_dia: args[0], p_row: Number(args[1]) });
   },
   diasRutaMismoNombre: function (args) {
     const dia = args[0], nombreRuta = args[1];
@@ -294,6 +365,18 @@ const SUPABASE_ACCIONES_ = {
   moverTiendaAgrupacionPlantillaTodosDias: function (args) {
     const dia = args[0], row = args[1], destino = args[2];
     return llamarRpcSupabase_('mover_tienda_agrupacion_plantilla_todos_dias', { p_dia: dia, p_row: row, p_nombre_seccion_destino: destino });
+  },
+  // Qué pasaría en cada uno de los otros días donde está la tienda al
+  // moverla a esa agrupación (ok / igual / falta / duplicada).
+  simularMoverTiendaAgrupacionDias: function (args) {
+    const dia = args[0], row = args[1], destino = args[2];
+    return llamarRpcSupabase_('simular_mover_tienda_agrupacion_dias', { p_dia: dia, p_row: row, p_destino: destino });
+  },
+  // Mueve la tienda hoy y en los días elegidos; en los de "crear" crea
+  // antes la agrupación (igual que en el día actual).
+  moverTiendaAgrupacionPlantillaDias: function (args) {
+    const dia = args[0], row = args[1], destino = args[2], dias = args[3], crear = args[4];
+    return llamarRpcSupabase_('mover_tienda_agrupacion_plantilla_dias', { p_dia: dia, p_row: row, p_destino: destino, p_dias: dias || [], p_crear: crear || [] });
   },
   // -- Supabase: Configuración tiendas + Aviso a tiendas (barrido del día) --
   getConfigAvisoTiendas: function () {
@@ -417,6 +500,20 @@ const SUPABASE_ACCIONES_ = {
     const dia = args[0], nombreRuta = args[1];
     return llamarRpcSupabase_('activar_sobrestock_ruta', { p_dia: dia, p_nombre_ruta: nombreRuta });
   },
+  // SOBRESTOCK en todas las rutas de lunes a domingo (botón de Rutas y tiendas).
+  getEstadoSobrestockTodas: function () {
+    return llamarRpcSupabase_('get_estado_sobrestock_todas', {});
+  },
+  cambiarSobrestockTodas: function (args) {
+    return llamarRpcSupabase_('cambiar_sobrestock_todas', { p_activar: !!args[0] });
+  },
+  // Ventana «Sobrestocks»: rutas de lunes a domingo y cambiar las elegidas.
+  getSobrestockRutas: function () {
+    return llamarRpcSupabase_('get_sobrestock_rutas', {});
+  },
+  setSobrestockRutas: function (args) {
+    return llamarRpcSupabase_('set_sobrestock_rutas', { p_activar: args[0] || [], p_desactivar: args[1] || [] });
+  },
   desactivarSobrestockRuta: function (args) {
     const dia = args[0], nombreRuta = args[1];
     return llamarRpcSupabase_('desactivar_sobrestock_ruta', { p_dia: dia, p_nombre_ruta: nombreRuta });
@@ -511,6 +608,16 @@ const SUPABASE_ACCIONES_ = {
     const dia = args[0], nombreRuta = args[1], direccion = args[2];
     return llamarRpcSupabase_('mover_ruta_plantilla', { p_dia: dia, p_nombre_ruta: nombreRuta, p_direccion: direccion });
   },
+  // Colocar una agrupación de golpe: donde = 'arriba' | 'abajo' | 'debajo'
+  // (debajoDe = nombre de la agrupación de ese día).
+  colocarRutaPlantilla: function (args) {
+    const dia = args[0], nombreRuta = args[1], donde = args[2], debajoDe = args[3];
+    return llamarRpcSupabase_('colocar_ruta_plantilla', { p_dia: dia, p_nombre_ruta: nombreRuta, p_donde: donde, p_debajo_de: debajoDe || null });
+  },
+  // «Reordenar por hora de carga»: todas las rutas del día en ese orden.
+  ordenarRutasPlantilla: function (args) {
+    return llamarRpcSupabase_('ordenar_rutas_plantilla', { p_dia: args[0], p_nombres: args[1] || [] });
+  },
   editarNombreRutaPlantilla: function (args) {
     const dia = args[0], nombreActual = args[1], nombreNuevo = args[2];
     return llamarRpcSupabase_('editar_nombre_ruta_plantilla', { p_dia: dia, p_nombre_actual: nombreActual, p_nombre_nuevo: nombreNuevo });
@@ -520,8 +627,25 @@ const SUPABASE_ACCIONES_ = {
     return llamarRpcSupabase_('anadir_nota_carga_plantilla', { p_dia: dia, p_nombre_ruta: nombreRuta, p_texto: texto });
   },
   eliminarRutaPlantilla: function (args) {
-    const dia = args[0], nombreRuta = args[1];
-    return llamarRpcSupabase_('eliminar_ruta_plantilla', { p_dia: dia, p_nombre_ruta: nombreRuta });
+    const dia = args[0], nombreRuta = args[1], conteos = args[2];
+    const params = { p_dia: dia, p_nombre_ruta: nombreRuta };
+    // 'mover' | 'borrar': qué hacer con los palets ya contados (de hoy en
+    // adelante) de esa agrupación. Sin él, el servidor no deja eliminarla
+    // si tiene palets contados.
+    if (conteos) params.p_conteos = conteos;
+    return llamarRpcSupabase_('eliminar_ruta_plantilla', params);
+  },
+  getConteosEliminarRuta: function (args) {
+    return llamarRpcSupabase_('get_conteos_eliminar_ruta', { p_dia: args[0], p_nombre_ruta: args[1] });
+  },
+  getConteosEnEspera: function (args) {
+    return llamarRpcSupabase_('get_conteos_en_espera', { p_dia: args[0] });
+  },
+  recuperarConteosEnEspera: function (args) {
+    return llamarRpcSupabase_('recuperar_conteos_en_espera', { p_ids: args[0] });
+  },
+  descartarConteosEnEspera: function (args) {
+    return llamarRpcSupabase_('descartar_conteos_en_espera', { p_ids: args[0] });
   },
   editarNotaCargaPlantilla: function (args) {
     const dia = args[0], row = args[1], texto = args[2];
@@ -615,11 +739,103 @@ const SUPABASE_ACCIONES_ = {
       p_campos_destino: c.modo === 'doble' ? (c.camposDestino || []) : null,
       // Naves de p_campos_destino que TAMBIÉN rellena la agrupación de
       // origen (casilla en las dos agencias, cada una con su número).
-      p_campos_compartidos: c.modo === 'doble' ? (c.camposCompartidos || []) : null
+      p_campos_compartidos: c.modo === 'doble' ? (c.camposCompartidos || []) : null,
+      // Casillas especiales (PESO, C.EXPRESS, VIERNES, DOMINGO, SOBRESTOCK):
+      // { clave: 'destino' | 'bloqueado' }; lo que no va, se queda en la de
+      // siempre. null = como antes (todas en la de siempre).
+      p_campos_extra: c.modo === 'doble' ? (c.camposExtra || null) : null
+    });
+  },
+  // Tienda puntual: una o varias tiendas que ese día no salen por ninguna
+  // agrupación se añaden solo esa fecha a una agrupación (las que ya salen
+  // por otra se guardan como cambio puntual). Todo o nada.
+  guardarTiendaPuntual: function (args) {
+    const c = args[0];
+    return llamarRpcSupabase_('guardar_tienda_puntual', {
+      p_fecha: c.fecha,
+      p_agrupacion: c.agrupacion,
+      p_tiendas: c.tiendas || [],
+      p_limite: c.limite || null,
+      p_posicion: c.posicion || 'final',
+      p_debajo_tienda: c.debajoTienda || null,
+      p_grupo_id: c.grupoId || null,
+      // Grupo de palets nuevo solo para este día (si se crea desde aquí).
+      p_grupo_nuevo_texto: c.grupoNuevoTexto || null,
+      p_grupo_nuevo_limite: (c.grupoNuevoLimite != null && c.grupoNuevoLimite !== '') ? Number(c.grupoNuevoLimite) : null
     });
   },
   eliminarExcepcionTienda: function (args) {
     return llamarRpcSupabase_('eliminar_excepcion_tienda', { p_id: args[0] });
+  },
+  // Agrupación puntual: una agrupación que ese día no sale se añade solo
+  // para esa fecha (copiada de la misma agrupación en otro día), con las
+  // tiendas que se elijan. args: [fecha]
+  getAgrupacionesPuntual: function (args) {
+    return llamarRpcSupabase_('get_agrupaciones_puntual', { p_fecha: args[0] });
+  },
+  // args: [{ fecha, agrupacion, tiendas: [{ tienda, modo: 'mover'|'doble'|null }] }]
+  crearAgrupacionPuntual: function (args) {
+    const c = args[0];
+    return llamarRpcSupabase_('crear_agrupacion_puntual', {
+      p_fecha: c.fecha,
+      p_agrupacion: c.agrupacion,
+      p_tiendas: c.tiendas || [],
+      // Posición en el conteo: '__inicio__', nombre de la agrupación de
+      // encima, o vacío = al final.
+      p_debajo: c.debajo || null,
+      // Grupo de palets: vacío = cada tienda con el suyo de siempre;
+      // '__ninguno__', el nombre de un grupo, o '__nuevo__' (+ nombre y límite).
+      p_grupo: c.grupo || null,
+      p_grupo_nuevo_texto: c.grupo === '__nuevo__' ? (c.grupoNuevoTexto || null) : null,
+      p_grupo_nuevo_limite: (c.grupo === '__nuevo__' && c.grupoNuevoLimite) ? Number(c.grupoNuevoLimite) : null
+    });
+  },
+  // Modificar una tienda puntual. args: [{ id, agrupacion, limite, grupo,
+  // grupoNuevoTexto, grupoNuevoLimite }] — grupo: '' no tocar, '__ninguno__',
+  // '__nuevo__' o el id de un grupo de la agrupación.
+  editarTiendaPuntual: function (args) {
+    const c = args[0];
+    return llamarRpcSupabase_('editar_tienda_puntual', {
+      p_id: c.id,
+      p_agrupacion: c.agrupacion,
+      // null = no tocar el límite; '' = el general de la tienda.
+      p_limite: c.limite == null ? null : String(c.limite),
+      p_grupo: c.grupo || null,
+      p_grupo_nuevo_texto: c.grupo === '__nuevo__' ? (c.grupoNuevoTexto || null) : null,
+      p_grupo_nuevo_limite: (c.grupo === '__nuevo__' && c.grupoNuevoLimite) ? Number(c.grupoNuevoLimite) : null
+    });
+  },
+  // Modificar una agrupación puntual (tiendas, grupo, posición).
+  editarAgrupacionPuntual: function (args) {
+    const c = args[0];
+    return llamarRpcSupabase_('editar_agrupacion_puntual', {
+      p_fecha: c.fecha,
+      p_agrupacion: c.agrupacion,
+      p_tiendas: c.tiendas || [],
+      p_debajo: c.debajo == null ? null : c.debajo,
+      p_grupo: c.grupo || null,
+      p_grupo_nuevo_texto: c.grupo === '__nuevo__' ? (c.grupoNuevoTexto || null) : null,
+      p_grupo_nuevo_limite: (c.grupo === '__nuevo__' && c.grupoNuevoLimite) ? Number(c.grupoNuevoLimite) : null
+    });
+  },
+  // args: [fecha, agrupacion, debajo]
+  moverAgrupacionPuntual: function (args) {
+    return llamarRpcSupabase_('mover_agrupacion_puntual', { p_fecha: args[0], p_agrupacion: args[1], p_debajo: args[2] || null });
+  },
+  // args: [fecha, agrupacion]
+  eliminarAgrupacionPuntual: function (args) {
+    return llamarRpcSupabase_('eliminar_agrupacion_puntual', { p_fecha: args[0], p_agrupacion: args[1] });
+  },
+  // Grupos de palets puntuales (Bloqueos y cambios): los grupos de una
+  // agrupación cambiados solo para una fecha, sin tocar la plantilla.
+  getGruposPuntuales: function (args) {
+    return llamarRpcSupabase_('get_grupos_puntuales', { p_fecha: args[0], p_agrupacion: args[1] });
+  },
+  guardarGruposPuntuales: function (args) {
+    return llamarRpcSupabase_('guardar_grupos_puntuales', { p_fecha: args[0], p_agrupacion: args[1], p_grupos: args[2] || [] });
+  },
+  quitarGruposPuntuales: function (args) {
+    return llamarRpcSupabase_('quitar_grupos_puntuales', { p_fecha: args[0], p_agrupacion: args[1] });
   },
   // -- Supabase: Administración: Registro de actividad (solo admin) --
   getRegistroActividad: function (args) {
@@ -632,7 +848,9 @@ const SUPABASE_ACCIONES_ = {
   },
   añadirRutaPlantilla: function (args) {
     const dia = args[0], nombreRuta = args[1];
-    return llamarRpcSupabase_('anadir_ruta_plantilla', { p_dia: dia, p_nombre_ruta: nombreRuta });
+    // args[2]: tiendas que pasan a la nueva salida (conteo especial, otra
+    // salida de una agrupación que ya está ese día).
+    return llamarRpcSupabase_('anadir_salida_plantilla', { p_dia: dia, p_nombre_ruta: nombreRuta, p_tiendas: args[2] || [] });
   },
   editarTiendaPlantilla: function (args) {
     const dia = args[0], row = args[1], nombre = args[2], limite = args[3];

@@ -21,7 +21,16 @@ const SUPABASE_URL = 'https://plqcnqjlxfxjvxyktqbx.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_O7FxndlZ08NVAbZeGx6jYw_HKdqLqFr';
 
 const supabaseClient = (window.supabase && SUPABASE_URL.indexOf('TU_SUPABASE_URL') === -1)
-  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      // Todas las consultas pasan por fetchCancelable (js/carga-global.js)
+      // para que el botón "Cancelar consulta" de la ventana "Cargando…"
+      // pueda cortarlas.
+      global: {
+        fetch: function (url, opciones) {
+          return typeof fetchCancelable === 'function' ? fetchCancelable(url, opciones) : fetch(url, opciones);
+        }
+      }
+    })
   : null;
 if (!supabaseClient) {
   console.warn('[Supabase] cliente NO inicializado -- window.supabase =', typeof window.supabase, '(¿ha cargado el <script> del CDN? revisa la pestaña Network). No se intentará el login en paralelo.');
@@ -43,6 +52,11 @@ function loginSupabase_(usuario, pass) {
       if (resp.error) {
         if (resp.error.message && resp.error.message.indexOf('Usuario o contraseña incorrectos') !== -1) {
           return null; // credenciales mal -- no es un error de servidor
+        }
+        // Restricción por IP: se enseña en el login como "contraseña mal",
+        // no como fallo del servidor.
+        if (resp.error.message && resp.error.message.indexOf('Fuera del centro de trabajo') !== -1) {
+          return { fuera_de_red: true, mensaje: resp.error.message };
         }
         throw resp.error;
       }

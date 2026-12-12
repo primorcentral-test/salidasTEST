@@ -38,7 +38,8 @@ const CATALOGO_PERMISOS = [
       { clave: 'enviar_prevision', etiqueta: 'Enviar previsión', desc: 'Enviar por email la previsión de una agrupación a la agencia de transporte (el conteo sigue siendo editable).' },
       { clave: 'enviar_definitivo', etiqueta: 'Enviar definitivo', desc: 'Enviar por email el definitivo de una agrupación a la agencia de transporte (queda bloqueada y archivada).' },
       { clave: 'enviar_informatica', etiqueta: 'Enviar a informática', desc: 'Enviar por email la previsión de carga de una agrupación solo a transporte@primor.eu (el conteo sigue siendo editable).' },
-      { clave: 'ajustar_carga', etiqueta: 'Ajustar carga', desc: 'Ajustar cuántos palets van en el camión por tienda (camioncito de la cabecera) sin enviar nada, y volver a verificar la carga cuando cambia el conteo. Sin este permiso la carga se puede ver, pero no modificar.' },
+      { clave: 'enviar_facturacion', etiqueta: 'Enviar facturación', desc: 'Enviar por email la facturación de una agrupación a contabilidad (opción «Facturar» del sobre, solo en las rutas que la tienen activada). Hace falta tener la carga ajustada y solo se puede enviar una vez.' },
+      { clave: 'ajustar_carga', etiqueta: 'Ajustar carga', desc: 'Ajustar cuántos palets van en el camión por tienda (camioncito de la cabecera) sin enviar nada, volver a verificar la carga cuando cambia el conteo y quitar el candado de la carga (desbloquear el conteo o deshacer el definitivo del día), igual que un administrador. Sin este permiso la carga se puede ver, pero no modificar.' },
     ],
   },
   {
@@ -53,7 +54,8 @@ const CATALOGO_PERMISOS = [
   {
     grupo: 'Almacén',
     items: [
-      { clave: 'hoja_notas', etiqueta: 'Editar hoja de notas', desc: 'Añadir, quitar, mover y editar tiendas y secciones de la hoja de notas (GAITE y PTA), sus festivos y copiar hojas. Sin este permiso la hoja se puede ver e imprimir, pero no cambiar.' },
+      { clave: 'hoja_notas_ver', etiqueta: 'Ver hoja de notas', desc: 'Entrar en Almacén › Hoja de notas (GAITE y PTA), consultarla e imprimirla, sin poder cambiar nada.' },
+      { clave: 'hoja_notas', etiqueta: 'Editar hoja de notas', desc: 'Añadir, quitar, mover y editar tiendas y secciones de la hoja de notas, sus festivos y copiar hojas. Incluye poder verla.' },
     ],
   },
   {
@@ -220,7 +222,9 @@ function pintarTablaUsuarios_() {
       '<tbody>' + items.map(function (it) {
         return '<tr>' +
           '<td class="usuarios-col-nombre">' + escapeHtml(it.nombreCompleto || '—') + '</td>' +
-          '<td>' + escapeHtml(it.usuario) + '</td>' +
+          '<td>' + escapeHtml(it.usuario) +
+            (it.permisos && it.permisos.usuario_externo ? ' <span class="usuarios-badge-externo" title="Usuario externo: puede entrar desde fuera del centro de trabajo">🌍 Externo</span>' : '') +
+          '</td>' +
           '<td><span class="usuarios-badge-rol ' + it.rol + '">' + (it.rol === 'admin' ? 'Administrador' : 'Operario') + '</span></td>' +
           '<td>' + (it.nave && it.rol !== 'admin' ? '<span class="usuarios-badge-nave">' + escapeHtml(it.nave) + '</span>' : '<span class="usuarios-sin-nave">—</span>') + '</td>' +
           '<td><span class="usuarios-badge-estado ' + (it.activo ? 'activo' : 'inactivo') + '"><span class="badge-dot"></span>' + (it.activo ? 'Activo' : 'Inactivo') + '</span></td>' +
@@ -333,6 +337,7 @@ function abrirModalUsuario_(usuarioExistente) {
             '<label for="modal-usuario-activo">Activo (puede entrar en la app)</label>' +
           '</div>' +
         '</div>' +
+
       '</div>' +
       '<div class="modal-usuario-col-der">' +
         '<div class="modal-campo" id="modal-usuario-permisos-wrap"' + (rolInicial === 'operario' ? '' : ' style="display:none"') + '>' +
@@ -358,6 +363,15 @@ function abrirModalUsuario_(usuarioExistente) {
       document.getElementById('modal-usuario-nave-wrap').style.display = esOperario ? '' : 'none';
     };
   });
+  // Hoja de notas: editar incluye ver. Marcar "Editar" marca "Ver"; quitar
+  // "Ver" quita también "Editar".
+  const chkHnVer = custom.querySelector('[data-permiso-clave="hoja_notas_ver"]');
+  const chkHnEditar = custom.querySelector('[data-permiso-clave="hoja_notas"]');
+  if (chkHnVer && chkHnEditar) {
+    chkHnEditar.addEventListener('change', function () { if (chkHnEditar.checked) chkHnVer.checked = true; });
+    chkHnVer.addEventListener('change', function () { if (!chkHnVer.checked) chkHnEditar.checked = false; });
+    if (chkHnEditar.checked) chkHnVer.checked = true;
+  }
   custom.querySelectorAll('#modal-usuario-nave-pills .modal-pill').forEach(function (pill) {
     pill.onclick = function () {
       custom.querySelectorAll('#modal-usuario-nave-pills .modal-pill').forEach(function (p) { p.classList.remove('activo'); });
@@ -386,6 +400,8 @@ function abrirModalUsuario_(usuarioExistente) {
     // Los administradores tienen acceso a todo por su rol, así que no se
     // les guarda ningún permiso fino (el backend los deja pasar igual).
     const permisos = rol === 'operario' ? leerPermisosMarcados_(custom) : {};
+    // "Usuario externo" (entrar desde fuera del trabajo) no se toca desde la
+    // app: se da solo desde la base de datos y editar_usuario lo conserva.
     // Los administradores no llevan nave: verifican cualquier columna
     // desde el selector de VERIFICAR CONTEO.
     const naveElegida = custom.querySelector('#modal-usuario-nave-pills .modal-pill.activo');
